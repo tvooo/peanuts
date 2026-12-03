@@ -41,10 +41,21 @@ const PostingRow = observer(function PostingRow({
     posting.amount > 0 ? formatCurrencyInput(posting.amount) : ""
   );
 
+  // Writes to the draft as you type, so Enter saves what is shown
+  const setAmountText = (text: string, sign: 1 | -1) => {
+    (sign < 0 ? setOutValue : setInValue)(text);
+    if (text) (sign < 0 ? setInValue : setOutValue)("");
+    posting.setAmount(sign * Math.max(parseCurrencyInput(text) || 0, 0));
+  };
+  const reformat = (text: string, set: (text: string) => void) => {
+    const parsed = parseCurrencyInput(text);
+    set(parsed > 0 ? formatCurrencyInput(parsed) : "");
+  };
+
   return (
     <tr className={rowClasses}>
-      {/* Empty cells for checkbox and date columns */}
-      <td colSpan={2} className={rowClasses} />
+      {/* Empty cells for checkbox, date and payee columns */}
+      <td colSpan={3} className={rowClasses} />
       <td className={cn("py-1 pr-2", rowClasses)} onKeyDown={handleKeyDown}>
         <Combobox
           groups={budgetGroups}
@@ -81,23 +92,8 @@ const PostingRow = observer(function PostingRow({
           type="text"
           className="font-mono tabular-nums text-right"
           value={outValue}
-          onChange={(e) => {
-            setOutValue(e.target.value);
-            if (e.target.value) {
-              setInValue("");
-            }
-          }}
-          onBlur={() => {
-            const parsed = parseCurrencyInput(outValue);
-            if (parsed > 0) {
-              posting.setAmount(-parsed);
-              setOutValue(formatCurrencyInput(parsed));
-            } else if (!outValue) {
-              // Field is empty
-            } else {
-              setOutValue("");
-            }
-          }}
+          onChange={(e) => setAmountText(e.target.value, -1)}
+          onBlur={() => reformat(outValue, setOutValue)}
           placeholder="0,00"
         />
       </td>
@@ -106,23 +102,8 @@ const PostingRow = observer(function PostingRow({
           type="text"
           className="font-mono tabular-nums text-right"
           value={inValue}
-          onChange={(e) => {
-            setInValue(e.target.value);
-            if (e.target.value) {
-              setOutValue("");
-            }
-          }}
-          onBlur={() => {
-            const parsed = parseCurrencyInput(inValue);
-            if (parsed > 0) {
-              posting.setAmount(parsed);
-              setInValue(formatCurrencyInput(parsed));
-            } else if (!inValue) {
-              // Field is empty
-            } else {
-              setInValue("");
-            }
-          }}
+          onChange={(e) => setAmountText(e.target.value, 1)}
+          onBlur={() => reformat(inValue, setInValue)}
           placeholder="0,00"
         />
       </td>

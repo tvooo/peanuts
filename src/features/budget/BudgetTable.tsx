@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-table";
 import { isSameMonth, subMonths } from "date-fns";
 import { Archive, CheckCircle2, Circle, Trash2 } from "lucide-react";
+import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Currency } from "@/components/Currency";
@@ -14,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { emptyFilterState, type FilterState, matchesFilters } from "@/lib/filters";
 import { Assignment } from "@/models/Assignment";
 import type { Budget, BudgetCategory } from "@/models/Budget";
 import type { Goal } from "@/models/Goal";
@@ -21,6 +23,7 @@ import type { Ledger } from "@/models/Ledger";
 import { formatCurrencyInput, parseCurrencyInput } from "@/utils/formatting";
 import { ActivityPopover } from "./ActivityPopover";
 import { BudgetPanel } from "./BudgetPanel";
+import { budgetFilters } from "./budgetFilters";
 import { MoveMoneyPopover } from "./MoveMoneyPopover";
 
 // Helper to stop event propagation (for cells that shouldn't trigger row selection)
@@ -47,17 +50,35 @@ function AssignmentInput({
 }) {
   const [value, setValue] = useState(() => formatCurrencyInput(assignment.amount));
   const [popoverOpen, setPopoverOpen] = useState(true);
+  // Set once the input is done, so a blur during unmount can't commit again (or after Escape)
+  const closed = useRef(false);
+
+  // A new assignment joins the ledger only once it has an amount
+  const commit = (amount: number) => {
+    const isNew = !ledger.assignments.includes(assignment);
+    if (isNew && amount === 0) return;
+    runInAction(() => {
+      assignment.setAmount(amount);
+      if (isNew) ledger.assignments.push(assignment);
+    });
+  };
+
+  const close = () => {
+    closed.current = true;
+    onClose();
+  };
 
   const handleBlur = () => {
+    if (closed.current) return;
     const parsed = parseCurrencyInput(value, true);
-    assignment.setAmount(parsed);
+    commit(parsed);
     setValue(formatCurrencyInput(parsed));
     setPopoverOpen(false);
   };
 
   const handleQuickBudget = (amount: number) => {
-    assignment.setAmount(amount);
-    onClose();
+    commit(amount);
+    close();
   };
 
   // Quick budget options
@@ -97,9 +118,9 @@ function AssignmentInput({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               handleBlur();
-              onClose();
+              close();
             } else if (e.key === "Escape") {
-              onClose();
+              close();
             }
           }}
           placeholder="0,00"
@@ -238,8 +259,7 @@ const CategoryHeader = observer(function CategoryHeader({
 interface BudgetTableProps {
   ledger: Ledger;
   currentMonth: Date;
-  searchQuery?: string;
-  overspentOnly?: boolean;
+  filters?: FilterState;
 }
 
 type BudgetRow = Budget;
@@ -249,11 +269,25 @@ const columnHelper = createColumnHelper<BudgetRow>();
 export const BudgetTable = observer(function BudgetTable({
   currentMonth,
   ledger,
-  searchQuery = "",
-  overspentOnly = false,
+  filters = emptyFilterState,
 }: BudgetTableProps) {
   const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
   const [assignment, setAssignment] = useState<Assignment | null>(null);
+
+  const editAssignment = (budget: Budget) => {
+    const existing = ledger.assignments.find(
+      (a) => a.budget === budget && a.date && isSameMonth(a.date, currentMonth)
+    );
+    if (existing) return setAssignment(existing);
+    const draft = new Assignment({ ledger, id: null });
+    draft.budget = budget;
+    draft.date = currentMonth;
+    setAssignment(draft);
+  };
+  const isEditingAssignment = (budget: Budget) =>
+    assignment?.budget === budget &&
+    !!assignment.date &&
+    isSameMonth(assignment.date, currentMonth);
   const [showArchived, setShowArchived] = useState(false);
 
   // Handle Escape key to close panel
@@ -268,17 +302,8 @@ export const BudgetTable = observer(function BudgetTable({
   }, [selectedBudget]);
 
   // Get all budgets excluding "To be budgeted" and optionally archived
-  const query = searchQuery.toLowerCase();
-  const matchesFilter = (budget: Budget) => {
-    if (
-      query &&
-      !budget.name.toLowerCase().includes(query) &&
-      !budget.budgetCategory?.name.toLowerCase().includes(query)
-    )
-      return false;
-    if (overspentOnly && ledger.budgetAvailableForMonth(budget, currentMonth) >= 0) return false;
-    return true;
-  };
+  const filterSpec = budgetFilters(ledger, currentMonth);
+  const matchesFilter = (budget: Budget) => matchesFilters(budget, filterSpec, filters);
   const data = ledger.budgets.filter(
     (budget) => !budget.isToBeBudgeted && !budget.isArchived && matchesFilter(budget)
   );
@@ -394,13 +419,10 @@ export const BudgetTable = observer(function BudgetTable({
                           {budget.name}
                         </div>
                       </td>
-                      {assignment ===
-                      ledger.assignments.find(
-                        (a) => a.budget === budget && isSameMonth(a.date!, currentMonth)
-                      ) ? (
+                      {isEditingAssignment(budget) ? (
                         <td className="align-middle" {...stopPropagation}>
                           <AssignmentInput
-                            assignment={assignment}
+                            assignment={assignment!}
                             budget={budget}
                             ledger={ledger}
                             currentMonth={currentMonth}
@@ -412,22 +434,7 @@ export const BudgetTable = observer(function BudgetTable({
                           <button
                             type="button"
                             className="py-2 px-3 pr-2 text-sm"
-                            onClick={() => {
-                              let assignment = ledger.assignments.find(
-                                (a) => a.budget === budget && isSameMonth(a.date!, currentMonth)
-                              );
-                              if (!assignment) {
-                                assignment = new Assignment({
-                                  ledger: ledger!,
-                                  id: null,
-                                });
-                                assignment.budget = budget;
-                                assignment.date = currentMonth;
-                                assignment.amount = 0;
-                                ledger.assignments.push(assignment);
-                              }
-                              setAssignment(assignment);
-                            }}
+                            onClick={() => editAssignment(budget)}
                           >
                             <AmountCell
                               amount={ledger.budgetAssignedForMonth(budget, currentMonth)}
@@ -487,13 +494,10 @@ export const BudgetTable = observer(function BudgetTable({
                           {budget.name}
                         </div>
                       </td>
-                      {assignment ===
-                      ledger.assignments.find(
-                        (a) => a.budget === budget && isSameMonth(a.date!, currentMonth)
-                      ) ? (
+                      {isEditingAssignment(budget) ? (
                         <td className="align-middle" {...stopPropagation}>
                           <AssignmentInput
-                            assignment={assignment}
+                            assignment={assignment!}
                             budget={budget}
                             ledger={ledger}
                             currentMonth={currentMonth}
@@ -505,22 +509,7 @@ export const BudgetTable = observer(function BudgetTable({
                           <button
                             type="button"
                             className="py-2 px-3 pr-2 text-sm"
-                            onClick={() => {
-                              let assignment = ledger.assignments.find(
-                                (a) => a.budget === budget && isSameMonth(a.date!, currentMonth)
-                              );
-                              if (!assignment) {
-                                assignment = new Assignment({
-                                  ledger: ledger!,
-                                  id: null,
-                                });
-                                assignment.budget = budget;
-                                assignment.date = currentMonth;
-                                assignment.amount = 0;
-                                ledger.assignments.push(assignment);
-                              }
-                              setAssignment(assignment);
-                            }}
+                            onClick={() => editAssignment(budget)}
                           >
                             <AmountCell
                               amount={ledger.budgetAssignedForMonth(budget, currentMonth)}
@@ -585,13 +574,10 @@ export const BudgetTable = observer(function BudgetTable({
                           {budget.name}
                         </div>
                       </td>
-                      {assignment ===
-                      ledger.assignments.find(
-                        (a) => a.budget === budget && isSameMonth(a.date!, currentMonth)
-                      ) ? (
+                      {isEditingAssignment(budget) ? (
                         <td className="align-middle" {...stopPropagation}>
                           <AssignmentInput
-                            assignment={assignment}
+                            assignment={assignment!}
                             budget={budget}
                             ledger={ledger}
                             currentMonth={currentMonth}
@@ -603,22 +589,7 @@ export const BudgetTable = observer(function BudgetTable({
                           <button
                             type="button"
                             className="py-2 px-3 pr-2 text-sm"
-                            onClick={() => {
-                              let assignment = ledger.assignments.find(
-                                (a) => a.budget === budget && isSameMonth(a.date!, currentMonth)
-                              );
-                              if (!assignment) {
-                                assignment = new Assignment({
-                                  ledger: ledger!,
-                                  id: null,
-                                });
-                                assignment.budget = budget;
-                                assignment.date = currentMonth;
-                                assignment.amount = 0;
-                                ledger.assignments.push(assignment);
-                              }
-                              setAssignment(assignment);
-                            }}
+                            onClick={() => editAssignment(budget)}
                           >
                             <AmountCell
                               amount={ledger.budgetAssignedForMonth(budget, currentMonth)}
