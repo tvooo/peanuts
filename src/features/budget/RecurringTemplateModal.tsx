@@ -1,4 +1,4 @@
-import { startOfDay } from "date-fns";
+import { isValid, parseISO, startOfDay } from "date-fns";
 import { ArrowDownToLine } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
@@ -577,7 +577,11 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                   type="date"
                   className="col-span-3"
                   value={formatDateIsoShort(startDate)}
-                  onChange={(e) => setStartDate(new Date(e.target.value))}
+                  onChange={(e) => {
+                    // Clearing the field leaves the last valid date
+                    const date = parseISO(e.target.value);
+                    if (isValid(date)) setStartDate(date);
+                  }}
                 />
               </div>
 
@@ -600,7 +604,10 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                       type="date"
                       className="flex-1"
                       value={endDate ? formatDateIsoShort(endDate) : ""}
-                      onChange={(e) => setEndDate(new Date(e.target.value))}
+                      onChange={(e) => {
+                        const date = parseISO(e.target.value);
+                        setEndDate(isValid(date) ? date : null);
+                      }}
                     />
                   )}
                   {!hasEndDate && (

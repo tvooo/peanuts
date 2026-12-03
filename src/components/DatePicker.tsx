@@ -52,6 +52,17 @@ function DatePickerInner(
     [onChange]
   );
 
+  // Applies typed text right away; invalid text reverts to the current value
+  const commitText = React.useCallback(() => {
+    if (!isTextMode) return;
+    setIsTextMode(false);
+    const parsed = parseGermanDate(inputValue);
+    const next = parsed ?? value;
+    setInputValue(next ? formatGermanDate(next) : "");
+    setSelectedDate(next);
+    if (parsed) onChange(parsed);
+  }, [isTextMode, inputValue, value, onChange]);
+
   // Handle keyboard navigation
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -109,10 +120,15 @@ function DatePickerInner(
         return;
       }
 
-      // Close on Enter (let form row handle validation)
-      if (e.key === "Enter" && open) {
+      // Enter commits typed text before the form row saves; invalid text doesn't save
+      if (e.key === "Enter") {
+        if (isTextMode && !parseGermanDate(inputValue)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        commitText();
         setOpen(false);
-        // Don't preventDefault - form needs this
         return;
       }
 
@@ -124,7 +140,7 @@ function DatePickerInner(
 
       // Escape NOT handled - bubbles to form row
     },
-    [open, inputValue, isTextMode, selectedDate, month, onChange]
+    [open, inputValue, isTextMode, selectedDate, month, onChange, commitText]
   );
 
   // Handle input change (text entry)
@@ -151,32 +167,11 @@ function DatePickerInner(
     [open, month]
   );
 
-  // Handle blur with validation
+  // Commit on blur; closing waits so a click on the calendar still lands
   const handleBlur = React.useCallback(() => {
-    setTimeout(() => {
-      setOpen(false);
-
-      if (isTextMode) {
-        const parsed = parseGermanDate(inputValue);
-        if (parsed) {
-          // Valid date
-          onChange(parsed);
-          setSelectedDate(parsed);
-          setIsTextMode(false);
-        } else {
-          // Invalid - restore previous
-          if (value) {
-            setInputValue(formatGermanDate(value));
-            setSelectedDate(value);
-          } else {
-            setInputValue("");
-            setSelectedDate(null);
-          }
-          setIsTextMode(false);
-        }
-      }
-    }, 200); // Delay for click events
-  }, [isTextMode, inputValue, value, onChange]);
+    commitText();
+    setTimeout(() => setOpen(false), 200);
+  }, [commitText]);
 
   // Handle focus
   const handleFocus = React.useCallback(() => {

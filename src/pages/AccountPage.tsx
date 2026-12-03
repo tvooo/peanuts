@@ -5,10 +5,12 @@ import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Currency } from "@/components/Currency";
+import { FilterBar } from "@/components/FilterBar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { TransactionsTable } from "@/features/budget/TransactionsTable";
+import { transactionFilters } from "@/features/budget/transactionFilters";
 import { ImportStatementModal } from "@/features/import/ImportStatementModal";
+import { applyFilters, emptyFilterState } from "@/lib/filters";
 import { containerClass, surfaceClass } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
@@ -23,7 +25,7 @@ export const AccountPage = observer(function AccountPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [autoEditTransactionId, setAutoEditTransactionId] = useState<string | null>(null);
   const [lastUsedDate, setLastUsedDate] = useState<Date>(startOfToday());
-  const [searchQuery, setSearchQuery] = useState("");
+  const [filters, setFilters] = useState(emptyFilterState);
   const [pendingImport, setPendingImport] = useState<{
     statement: ParsedStatement;
     fileName: string;
@@ -108,30 +110,27 @@ export const AccountPage = observer(function AccountPage() {
     return null;
   }
 
-  // Get all selectable items (transactions + transfers, not balance assertions)
-  const allSelectableItems = ledger
-    .transactionsAndBalancesForAccount(currentAccount)
-    .filter((item) => item instanceof Transaction || Object.hasOwn(item, "fromAccount"));
-
-  const allSelectableIds = allSelectableItems
-    .filter((item): item is Transaction | Transfer => "id" in item)
-    .map((item) => item.id);
+  // Selection only ever applies to rows the filters show
+  const visibleIds = new Set(
+    applyFilters(
+      ledger.transactionsAndBalancesForAccount(currentAccount),
+      transactionFilters(currentAccount),
+      filters
+    )
+      .filter((item) => item instanceof Transaction || item instanceof Transfer)
+      .map((item) => item.id)
+  );
+  const visibleSelectedIds = [...selectedIds].filter((id) => visibleIds.has(id));
 
   const handleSelectAll = () => {
-    if (selectedIds.size === allSelectableIds.length) {
-      // All selected, clear selection
-      setSelectedIds(new Set());
-    } else {
-      // Select all
-      setSelectedIds(new Set(allSelectableIds));
-    }
+    setSelectedIds(visibleSelectedIds.length === visibleIds.size ? new Set() : visibleIds);
   };
 
   const handleDelete = () => {
-    if (!ledger || selectedIds.size === 0) return;
+    if (!ledger || visibleSelectedIds.length === 0) return;
 
     runInAction(() => {
-      selectedIds.forEach((id) => {
+      visibleSelectedIds.forEach((id) => {
         // Check if it's a transaction
         const transaction = ledger.transactions.find((t) => t.id === id);
         if (transaction) {
@@ -337,15 +336,18 @@ export const AccountPage = observer(function AccountPage() {
             <Button variant="secondary" onClick={handleSelectAll}>
               Select All
             </Button>
-            <Button variant="destructive" disabled={selectedIds.size === 0} onClick={handleDelete}>
+            <Button
+              variant="destructive"
+              disabled={visibleSelectedIds.length === 0}
+              onClick={handleDelete}
+            >
               Delete
             </Button>
-            <Input
-              type="text"
+            <FilterBar
+              spec={transactionFilters(currentAccount)}
+              state={filters}
+              onChange={setFilters}
               placeholder="Search transactions..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-64"
             />
           </div>
           <div className="flex gap-2">
@@ -390,7 +392,7 @@ export const AccountPage = observer(function AccountPage() {
                 });
               }}
               onRequestNewTransaction={createNewTransaction}
-              searchQuery={searchQuery}
+              filters={filters}
             />
           </div>
         </div>

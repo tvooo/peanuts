@@ -9,7 +9,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { startOfDay } from "date-fns";
 import { sortBy } from "lodash";
 import { CalendarPlus, CheckCheck, CheckCircle, Trash2 } from "lucide-react";
-import { runInAction } from "mobx";
+import { computed } from "mobx";
 import { observer } from "mobx-react-lite";
 import * as React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -21,13 +21,13 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { applyFilters, emptyFilterState, type FilterState } from "@/lib/filters";
 import type { Account } from "@/models/Account";
 import type { BalanceAssertion } from "@/models/BalanceAssertion";
 import type { Ledger } from "@/models/Ledger";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
 import { Transaction } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
-import { formatCurrency } from "@/utils/formatting";
 import { BalanceAssertionRow } from "./BalanceAssertionRow";
 import { RecurringTemplateModal } from "./RecurringTemplateModal";
 import { SplitTransactionFormRow } from "./SplitTransactionFormRow";
@@ -35,6 +35,7 @@ import { TransactionFormRow } from "./TransactionFormRow";
 import { TransactionRow } from "./TransactionRow";
 import { TransferFormRow } from "./TransferFormRow";
 import { TransferRow } from "./TransferRow";
+import { transactionFilters } from "./transactionFilters";
 
 const ROW_HEIGHT = 44; // Approximate height of a normal row
 const FORM_ROW_HEIGHT = 52; // Height of form rows (slightly taller)
@@ -57,8 +58,8 @@ interface TransactionsTableProps {
   onRequestNewTransaction?: (lastDate: Date) => void;
   /** Called to delete a single item via context menu */
   onDeleteItem?: (item: Transaction | Transfer) => void;
-  /** Search query to filter transactions */
-  searchQuery?: string;
+  /** Filters applied to the rows; see `transactionFilters` for what is supported */
+  filters?: FilterState;
 }
 
 // Discriminated union type for row data
@@ -78,6 +79,27 @@ function isTransfer(tr: TableRow): tr is Transfer {
 
 const columnHelper = createColumnHelper<TableRow>();
 
+type EditingState =
+  | { type: "transaction"; original: Transaction; draft: Transaction; isNew?: boolean }
+  | { type: "transfer"; original: Transfer; draft: Transfer; isNew?: boolean };
+
+function snapshot(item: Transaction | Transfer): string {
+  return JSON.stringify(
+    item instanceof Transaction
+      ? [item.toJSON(), item.postings.map((p) => p.toJSON())]
+      : item.toJSON()
+  );
+}
+
+function isEdited({ original, draft }: EditingState): boolean {
+  return snapshot(original) !== snapshot(draft);
+}
+
+function discardNew(ledger: Ledger, state: EditingState) {
+  if (state.type === "transaction") ledger.deleteTransaction(state.original);
+  else ledger.deleteTransfer(state.original);
+}
+
 export const TransactionsTable = observer(function TransactionsTable({
   currentAccount,
   ledger,
@@ -90,22 +112,30 @@ export const TransactionsTable = observer(function TransactionsTable({
   onAutoEditProcessed,
   onDeleteItem,
   onRequestNewTransaction,
-  searchQuery = "",
+  filters = emptyFilterState,
 }: TransactionsTableProps) {
   // Expand/collapse state for split transactions
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   // Draft editing state - tracks which original is being edited and its draft
-  const [editingState, setEditingState] = useState<
-    | {
-        type: "transaction";
-        original: Transaction;
-        draft: Transaction;
-        isNew?: boolean;
+  const [editingState, setEditingState] = useState<EditingState | null>(null);
+
+  // Switches editing to another row. Edited drafts are kept: Enter saves them, Escape discards.
+  const startEditing = useCallback(
+    (next: EditingState) => {
+      if (editingState) {
+        if (editingState.original === next.original || isEdited(editingState)) return;
+        if (editingState.isNew) discardNew(ledger, editingState);
       }
-    | { type: "transfer"; original: Transfer; draft: Transfer; isNew?: boolean }
-    | null
-  >(null);
+      setExpandedIds((prev) => {
+        const ids = new Set(prev);
+        ids.delete(next.original.id);
+        return ids;
+      });
+      setEditingState(next);
+    },
+    [editingState, ledger]
+  );
 
   // Context menu state
   const [contextTarget, setContextTarget] = useState<{
@@ -160,64 +190,22 @@ export const TransactionsTable = observer(function TransactionsTable({
     });
   }, []);
 
-  // Filter function for search
-  const matchesSearch = useCallback((item: TableRow, query: string): boolean => {
-    if (!query) return true;
-    const lowerQuery = query.toLowerCase();
+  const filterSpec = useMemo(() => transactionFilters(currentAccount), [currentAccount]);
 
-    if (isTransaction(item)) {
-      // Check payee name
-      if (item.payee?.name?.toLowerCase().includes(lowerQuery)) return true;
-      // Check postings: budget name, note
-      for (const posting of item.postings) {
-        if (posting.budget?.name?.toLowerCase().includes(lowerQuery)) return true;
-        if (posting.note?.toLowerCase().includes(lowerQuery)) return true;
-      }
-      // Check amount (formatted currency)
-      const amount = item.postings.reduce((sum, p) => sum + p.amount, 0);
-      if (formatCurrency(amount).toLowerCase().includes(lowerQuery)) return true;
-      return false;
-    }
-
-    if (isTransfer(item)) {
-      // Check note
-      if (item.note?.toLowerCase().includes(lowerQuery)) return true;
-      // Check account names
-      if (item.fromAccount?.name?.toLowerCase().includes(lowerQuery)) return true;
-      if (item.toAccount?.name?.toLowerCase().includes(lowerQuery)) return true;
-      // Check budget (for cross-type transfers)
-      if (item.budget?.name?.toLowerCase().includes(lowerQuery)) return true;
-      // Check amount
-      if (formatCurrency(item.amount).toLowerCase().includes(lowerQuery)) return true;
-      return false;
-    }
-
-    // Balance assertions always shown (not filtered)
-    return true;
-  }, []);
-
-  // Get and sort data - memoized for performance
-  // MobX reactivity still works because observer() tracks observable access within the render
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Indirect dependencies
-  const data = useMemo(
-    () => {
-      const sorted = sortBy(
-        ledger.transactionsAndBalancesForAccount(currentAccount),
-        "date"
-      ).reverse();
-      if (!searchQuery) return sorted;
-      return sorted.filter((item) => matchesSearch(item, searchQuery));
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      ledger.transactions.length,
-      ledger.transfers.length,
-      ledger.balanceAssertions.length,
-      currentAccount,
-      searchQuery,
-      matchesSearch,
-    ]
+  // A MobX computed keeps the sorted, filtered list cached until an observable it read changes,
+  // so edits (date, cleared status, ...) re-sort and re-filter without extra dependency tracking.
+  const filteredRows = useMemo(
+    () =>
+      computed(() =>
+        applyFilters(
+          sortBy(ledger.transactionsAndBalancesForAccount(currentAccount), "date").reverse(),
+          filterSpec,
+          filters
+        )
+      ),
+    [ledger, currentAccount, filterSpec, filters]
   );
+  const data = filteredRows.get();
 
   // Define columns - we'll use custom row rendering, so columns are mainly for structure
   const columns = useMemo(
@@ -409,28 +397,9 @@ export const TransactionsTable = observer(function TransactionsTable({
               contextTargetRef.current = target;
               setContextTarget(target);
             }}
-            onClick={() => {
-              // If already editing this row, do nothing
-              if (editingState?.type === "transaction" && editingState.original === rowData) {
-                return;
-              }
-              // If editing a different row that's new, cancel it (delete the new transaction)
-              if (editingState?.type === "transaction" && editingState.isNew) {
-                ledger.deleteTransaction(editingState.original);
-              }
-              // Auto-collapse when entering edit mode
-              setExpandedIds((prev) => {
-                const next = new Set(prev);
-                next.delete(rowData.id);
-                return next;
-              });
-              // Create draft
-              setEditingState({
-                type: "transaction",
-                original: rowData,
-                draft: rowData.clone(),
-              });
-            }}
+            onClick={() =>
+              startEditing({ type: "transaction", original: rowData, draft: rowData.clone() })
+            }
             selectedIds={selectedIds}
             onToggleSelection={onToggleSelection}
             isExpanded={expandedIds.has(rowData.id)}
@@ -460,13 +429,7 @@ export const TransactionsTable = observer(function TransactionsTable({
               onCancel={() => {
                 // If this is a new transfer, delete it from the ledger
                 if (editingState.isNew) {
-                  runInAction(() => {
-                    // Remove transfer
-                    const transferIndex = ledger.transfers.findIndex((t) => t.id === rowData.id);
-                    if (transferIndex !== -1) {
-                      ledger.transfers.splice(transferIndex, 1);
-                    }
-                  });
+                  ledger.deleteTransfer(rowData);
                 }
                 // Discard draft
                 setEditingState(null);
@@ -491,16 +454,9 @@ export const TransactionsTable = observer(function TransactionsTable({
               contextTargetRef.current = target;
               setContextTarget(target);
             }}
-            onClick={() => {
-              if (!editingState) {
-                // Create draft
-                setEditingState({
-                  type: "transfer",
-                  original: rowData,
-                  draft: rowData.clone(),
-                });
-              }
-            }}
+            onClick={() =>
+              startEditing({ type: "transfer", original: rowData, draft: rowData.clone() })
+            }
             selectedIds={selectedIds}
             onToggleSelection={onToggleSelection}
           />
@@ -520,6 +476,7 @@ export const TransactionsTable = observer(function TransactionsTable({
       onConvertTransferToTransaction,
       onRequestNewTransaction,
       handleToggleExpand,
+      startEditing,
     ]
   );
 

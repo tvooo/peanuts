@@ -4,12 +4,13 @@ import { addMonths, isSameMonth, startOfMonth, subMonths } from "date-fns";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { FilterBar } from "@/components/FilterBar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { AddBudgetModal } from "@/features/budget/AddBudgetModal";
 import { AvailableToBudgetPopover } from "@/features/budget/AvailableToBudgetPopover";
 import { BudgetTable } from "@/features/budget/BudgetTable";
+import { budgetFilters } from "@/features/budget/budgetFilters";
+import { emptyFilterState } from "@/lib/filters";
 import { containerClass, surfaceClass } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { PageLayout } from "@/PageLayout";
@@ -19,8 +20,7 @@ import { useLedger } from "@/utils/useLedger";
 export default function BudgetPage() {
   const { ledger } = useLedger();
   const [currentMonth, setCurrentMonth] = useState(startOfMonth(new Date()));
-  const [searchQuery, setSearchQuery] = useState("");
-  const [overspentOnly, setOverspentOnly] = useState(false);
+  const [filters, setFilters] = useState(emptyFilterState);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -70,35 +70,19 @@ export default function BudgetPage() {
 
         {/* Fixed header - Filters and actions */}
         <div className={cn(containerClass, "flex justify-between items-center pb-4 shrink-0")}>
-          <div className="flex gap-2 items-center">
-            <Input
-              type="text"
-              placeholder="Filter envelopes..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-64"
-            />
-            {/** biome-ignore lint/a11y/noLabelWithoutControl: Checkbox is inside the label, so htmlFor is not necessary */}
-            <label className="flex items-center gap-1.5 text-sm cursor-pointer select-none">
-              <Checkbox
-                checked={overspentOnly}
-                onCheckedChange={(checked) => setOverspentOnly(checked === true)}
-              />
-              Overspent
-            </label>
-          </div>
+          <FilterBar
+            spec={budgetFilters(ledger, currentMonth)}
+            state={filters}
+            onChange={setFilters}
+            placeholder="Filter envelopes..."
+          />
           <AddBudgetModal />
         </div>
 
         {/* Table container */}
         <div className={cn(containerClass, "flex-1 min-h-0 pb-6")}>
           <div className={cn(surfaceClass, "h-full overflow-hidden")}>
-            <BudgetTable
-              currentMonth={currentMonth}
-              ledger={ledger}
-              searchQuery={searchQuery}
-              overspentOnly={overspentOnly}
-            />
+            <BudgetTable currentMonth={currentMonth} ledger={ledger} filters={filters} />
           </div>
         </div>
       </div>
