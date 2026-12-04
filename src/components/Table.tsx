@@ -225,19 +225,32 @@ interface FormActionButtonsProps {
 }
 
 const formButtonClass = cn(
-  "inline-flex h-8 w-8 items-center gap-1.5 rounded-md px-0 justify-center text-sm font-medium",
-  "bg-primary text-primary-foreground shadow-sm",
-  "hover:bg-primary/90 transition-colors",
+  "inline-flex h-8 w-8 items-center rounded-md justify-center transition-colors",
   "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 );
 
 export function FormActionButtons({ onSave, onCancel }: FormActionButtonsProps) {
   return (
     <div className="flex items-center justify-center gap-1">
-      <button type="button" onClick={onCancel} className={formButtonClass}>
+      <button
+        type="button"
+        onClick={onCancel}
+        aria-label="Cancel"
+        title="Cancel (Esc)"
+        className={cn(formButtonClass, "text-stone-600 hover:bg-stone-200")}
+      >
         <X className="h-4 w-4" />
       </button>
-      <button type="button" onClick={onSave} className={formButtonClass}>
+      <button
+        type="button"
+        onClick={onSave}
+        aria-label="Save"
+        title="Save (Enter)"
+        className={cn(
+          formButtonClass,
+          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+        )}
+      >
         <Check className="h-4 w-4" />
       </button>
     </div>

@@ -37,7 +37,7 @@ export const TransactionRow = observer(function TransactionRow({
   const rowClasses = twJoin(
     rowStyles.displayRow,
     transaction.isFuture && rowStyles.futureRow,
-    transaction.hasMissingCategory && rowStyles.missingCategory
+    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory
   );
 
   // Single posting - render as before
@@ -132,7 +132,7 @@ export const TransactionRow = observer(function TransactionRow({
   const expandedRowClasses = twJoin(
     "hover:bg-stone-100",
     transaction.isFuture && rowStyles.futureRow,
-    transaction.hasMissingCategory && rowStyles.missingCategory
+    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory
   );
 
   return (

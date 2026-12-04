@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { type BudgetOption, useBudgetGroups } from "@/hooks/useBudgetGroups";
+import { evaluateAmount } from "@/lib/amountExpression";
 import { Assignment } from "@/models/Assignment";
 import type { Budget } from "@/models/Budget";
 import type { Ledger } from "@/models/Ledger";
-import { formatCurrencyInput, parseCurrencyInput } from "@/utils/formatting";
+import { formatCurrencyInput } from "@/utils/formatting";
+import { budgetOption, budgetOptions } from "./entryOptions";
 
 interface MoveMoneyPopoverProps {
   sourceBudget: Budget;
@@ -27,33 +28,32 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
 }: MoveMoneyPopoverProps) {
   const [open, setOpen] = useState(false);
   const [amountInput, setAmountInput] = useState("");
-  const [selectedBudget, setSelectedBudget] = useState<BudgetOption | null>(null);
-
-  const budgetGroups = useBudgetGroups(ledger, { excludeBudgetId: sourceBudget.id });
+  const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
+  const options = budgetOptions(ledger, { excludeBudgetId: sourceBudget.id });
+  const typedAmount = evaluateAmount(amountInput) ?? 0;
   const availableAmount = ledger.budgetAvailableForMonth(sourceBudget, currentMonth);
   const isOverspent = availableAmount < 0;
   const overspentAmount = Math.abs(availableAmount);
 
   // When covering an overspend, never pull more than the source budget actually has
   // available — otherwise we'd just push the source into overspending instead.
-  const selectedAvailable =
-    selectedBudget?.budget != null
-      ? ledger.budgetAvailableForMonth(selectedBudget.budget, currentMonth)
-      : 0;
+  const selectedAvailable = selectedBudget
+    ? ledger.budgetAvailableForMonth(selectedBudget, currentMonth)
+    : 0;
   const coverAmount = Math.min(overspentAmount, Math.max(0, selectedAvailable));
 
   const handleMove = () => {
-    if (!selectedBudget?.budget) return;
+    if (!selectedBudget) return;
 
     // In overspent mode, amount is capped to the source's available; otherwise parse input
-    const amount = isOverspent ? coverAmount : parseCurrencyInput(amountInput);
+    const amount = isOverspent ? coverAmount : typedAmount;
     if (amount <= 0) return;
 
     // Determine actual source and target based on mode
     // Normal mode: sourceBudget -> selectedBudget
     // Overspent mode: selectedBudget -> sourceBudget (cover the overspending)
-    const actualSource = isOverspent ? selectedBudget.budget : sourceBudget;
-    const actualTarget = isOverspent ? sourceBudget : selectedBudget.budget;
+    const actualSource = isOverspent ? selectedBudget : sourceBudget;
+    const actualTarget = isOverspent ? sourceBudget : selectedBudget;
 
     // Get or create source assignment
     let sourceAssignment = ledger.assignments.find(
@@ -116,7 +116,13 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       >
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleMove();
+          }}
+        >
           {isOverspent ? (
             <>
               <div className="space-y-2">
@@ -130,13 +136,13 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
               <div className="space-y-2">
                 <Label>From budget</Label>
                 <Combobox
-                  groups={budgetGroups}
-                  value={selectedBudget}
-                  onValueChange={setSelectedBudget}
+                  options={options}
+                  value={selectedBudget ? budgetOption(selectedBudget) : null}
+                  onChange={(choice) => setSelectedBudget(choice === "split" ? null : choice)}
                   placeholder="Select budget..."
                   autoFocus
                 />
-                {selectedBudget?.budget && coverAmount < overspentAmount && (
+                {selectedBudget && coverAmount < overspentAmount && (
                   <p className="text-xs text-muted-foreground">
                     {coverAmount > 0 ? (
                       <>
@@ -151,8 +157,8 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
               </div>
 
               <Button
+                type="submit"
                 className="w-full"
-                onClick={handleMove}
                 disabled={!selectedBudget || coverAmount <= 0}
               >
                 {coverAmount > 0 && coverAmount < overspentAmount ? (
@@ -187,23 +193,23 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
               <div className="space-y-2">
                 <Label>To budget</Label>
                 <Combobox
-                  groups={budgetGroups}
-                  value={selectedBudget}
-                  onValueChange={setSelectedBudget}
+                  options={options}
+                  value={selectedBudget ? budgetOption(selectedBudget) : null}
+                  onChange={(choice) => setSelectedBudget(choice === "split" ? null : choice)}
                   placeholder="Select budget..."
                 />
               </div>
 
               <Button
+                type="submit"
                 className="w-full"
-                onClick={handleMove}
-                disabled={!selectedBudget || parseCurrencyInput(amountInput) === 0}
+                disabled={!selectedBudget || typedAmount <= 0}
               >
                 Move
               </Button>
             </>
           )}
-        </div>
+        </form>
       </PopoverContent>
     </Popover>
   );

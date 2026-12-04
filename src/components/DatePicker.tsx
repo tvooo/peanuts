@@ -1,222 +1,162 @@
-import { addDays, isSameMonth, startOfMonth } from "date-fns";
+import { addDays, addMonths, isSameDay, startOfMonth, startOfToday } from "date-fns";
 import * as React from "react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { formatGermanDate, parseGermanDate } from "@/utils/dateUtils";
+import { focusNextField, inputClass } from "./fields";
 
-interface DatePickerProps
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> {
+interface DatePickerProps {
   value: Date | null;
-  onChange: (date: Date | null) => void;
+  onChange: (date: Date) => void;
+  className?: string;
+  id?: string;
+  "aria-label"?: string;
 }
 
+interface Editing {
+  text: string;
+  /** The date the text stands for, null while it isn't one */
+  date: Date | null;
+  /** Typed or moved the date since entering the field */
+  dirty: boolean;
+}
+
+const MOVES: Record<string, (date: Date) => Date> = {
+  ArrowLeft: (d) => addDays(d, -1),
+  ArrowRight: (d) => addDays(d, 1),
+  ArrowUp: (d) => addDays(d, -7),
+  ArrowDown: (d) => addDays(d, 7),
+  PageUp: (d) => addMonths(d, -1),
+  PageDown: (d) => addMonths(d, 1),
+};
+
+/**
+ * A date field with a calendar; see docs/transaction-entry.md for how it behaves.
+ * The date is taken when the field is left (Tab, blur, a click) or with Enter.
+ */
 function DatePickerInner(
-  { value, onChange, className, disabled, ...inputProps }: DatePickerProps,
+  { value, onChange, className, id, "aria-label": ariaLabel }: DatePickerProps,
   ref: React.ForwardedRef<HTMLInputElement>
 ) {
-  const [open, setOpen] = React.useState(false);
-  const [inputValue, setInputValue] = React.useState("");
-  const [selectedDate, setSelectedDate] = React.useState<Date | null>(null);
-  const [month, setMonth] = React.useState<Date>(new Date());
-  const [isTextMode, setIsTextMode] = React.useState(false);
-
   const inputRef = React.useRef<HTMLInputElement>(null);
-
-  // Forward the ref
   React.useImperativeHandle(ref, () => inputRef.current!);
 
-  // Sync input value with prop value
-  React.useEffect(() => {
-    if (value) {
-      setInputValue(formatGermanDate(value));
-      setSelectedDate(value);
-      setMonth(startOfMonth(value));
-    } else {
-      setInputValue("");
-      setSelectedDate(null);
+  const [open, setOpen] = React.useState(false);
+  const [month, setMonth] = React.useState(() => startOfMonth(value ?? startOfToday()));
+  // Mirrored in a ref, so handlers running in the same event (keydown, then blur) see updates
+  const [editing, setEditingState] = React.useState<Editing | null>(null);
+  const editingRef = React.useRef<Editing | null>(null);
+  const setEditing = (next: Editing | null) => {
+    editingRef.current = next;
+    setEditingState(next);
+  };
+
+  const show = (date: Date | null, dirty: boolean) => {
+    setEditing({ text: date ? formatGermanDate(date) : "", date, dirty });
+    if (date) setMonth(startOfMonth(date));
+  };
+
+  const commit = () => {
+    const current = editingRef.current;
+    if (!current?.dirty) return;
+    // Text that isn't a date reverts
+    const date = current.date ?? value;
+    if (current.date && !(value && isSameDay(current.date, value))) onChange(current.date);
+    show(date, false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const current = editingRef.current;
+    const move = MOVES[e.key];
+    if (move && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      show(move(current?.date ?? value ?? startOfToday()), true);
+      setOpen(true);
+      return;
     }
-  }, [value]);
-
-  // Handle calendar selection
-  const handleCalendarSelect = React.useCallback(
-    (date: Date | undefined) => {
-      if (date) {
-        setSelectedDate(date);
-        setInputValue(formatGermanDate(date));
-        onChange(date);
-        setOpen(false);
-        setIsTextMode(false);
-      }
-    },
-    [onChange]
-  );
-
-  // Applies typed text right away; invalid text reverts to the current value
-  const commitText = React.useCallback(() => {
-    if (!isTextMode) return;
-    setIsTextMode(false);
-    const parsed = parseGermanDate(inputValue);
-    const next = parsed ?? value;
-    setInputValue(next ? formatGermanDate(next) : "");
-    setSelectedDate(next);
-    if (parsed) onChange(parsed);
-  }, [isTextMode, inputValue, value, onChange]);
-
-  // Handle keyboard navigation
-  const handleKeyDown = React.useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      // Open with arrows when closed
-      if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    switch (e.key) {
+      case "Enter":
+        commit();
+        // With the calendar closed, Enter is the form's (saves the row)
+        if (!open) return;
         e.preventDefault();
-        setOpen(true);
+        e.stopPropagation();
+        setOpen(false);
         return;
-      }
-
-      // Clear with backspace (first press)
-      if (e.key === "Backspace" && inputValue && !isTextMode) {
+      case "Escape":
+        setOpen(false);
+        // Unchanged: Escape is the form's (cancels the row)
+        if (!current?.dirty) return;
         e.preventDefault();
-        setInputValue("");
-        setSelectedDate(null);
-        setIsTextMode(true);
-        setOpen(false);
-        onChange(null);
+        e.stopPropagation();
+        show(value, false);
+        requestAnimationFrame(() => inputRef.current?.select());
         return;
-      }
-
-      // Navigate calendar with arrows
-      if (open && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
-        e.preventDefault();
-        e.stopPropagation(); // Don't let form row see this
-
-        const current = selectedDate || new Date();
-        let newDate: Date;
-
-        switch (e.key) {
-          case "ArrowLeft":
-            newDate = addDays(current, -1);
-            break;
-          case "ArrowRight":
-            newDate = addDays(current, 1);
-            break;
-          case "ArrowUp":
-            newDate = addDays(current, -7);
-            break;
-          case "ArrowDown":
-            newDate = addDays(current, 7);
-            break;
-          default:
-            return;
-        }
-
-        setSelectedDate(newDate);
-        setInputValue(formatGermanDate(newDate));
-        onChange(newDate);
-
-        // Update month if crossed boundary
-        if (!isSameMonth(newDate, month)) {
-          setMonth(startOfMonth(newDate));
-        }
-        return;
-      }
-
-      // Enter commits typed text before the form row saves; invalid text doesn't save
-      if (e.key === "Enter") {
-        if (isTextMode && !parseGermanDate(inputValue)) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-        commitText();
+      case "Tab":
+        commit();
         setOpen(false);
         return;
-      }
-
-      // Tab closes (validation in blur handler)
-      if (e.key === "Tab") {
-        setOpen(false);
-        // Don't preventDefault - normal tab flow
-      }
-
-      // Escape NOT handled - bubbles to form row
-    },
-    [open, inputValue, isTextMode, selectedDate, month, onChange, commitText]
-  );
-
-  // Handle input change (text entry)
-  const handleInputChange = React.useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const newValue = e.target.value;
-      setInputValue(newValue);
-      setIsTextMode(true);
-
-      // Try to parse as we type (for immediate calendar feedback)
-      const parsed = parseGermanDate(newValue);
-      if (parsed) {
-        setSelectedDate(parsed);
-        if (!isSameMonth(parsed, month)) {
-          setMonth(startOfMonth(parsed));
-        }
-      }
-
-      // Open popover if closed
-      if (!open) {
-        setOpen(true);
-      }
-    },
-    [open, month]
-  );
-
-  // Commit on blur; closing waits so a click on the calendar still lands
-  const handleBlur = React.useCallback(() => {
-    commitText();
-    setTimeout(() => setOpen(false), 200);
-  }, [commitText]);
-
-  // Handle focus
-  const handleFocus = React.useCallback(() => {
-    setOpen(true);
-  }, []);
+    }
+  };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(o) => !o && setOpen(false)}>
       <PopoverAnchor asChild>
         <input
           ref={inputRef}
+          id={id}
           type="text"
-          value={inputValue}
-          onChange={handleInputChange}
+          role="combobox"
+          aria-label={ariaLabel}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          autoComplete="off"
+          placeholder="dd.mm.yyyy"
+          className={cn(inputClass, className)}
+          value={editing ? editing.text : value ? formatGermanDate(value) : ""}
+          onFocus={(e) => {
+            show(value, false);
+            setOpen(true);
+            e.currentTarget.select();
+          }}
+          onClick={() => setOpen(true)}
+          onChange={(e) => {
+            const date = parseGermanDate(e.target.value);
+            setEditing({ text: e.target.value, date, dirty: true });
+            if (date) setMonth(startOfMonth(date));
+            setOpen(true);
+          }}
           onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
-          onFocus={handleFocus}
-          disabled={disabled}
-          placeholder="dd.MM.yyyy"
-          className={cn(
-            "h-9 w-full rounded-md border border-input bg-white px-3 py-1",
-            "text-sm shadow-sm transition-colors",
-            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-            "disabled:cursor-not-allowed disabled:opacity-50",
-            className
-          )}
-          {...inputProps}
+          onBlur={() => {
+            commit();
+            setOpen(false);
+            setEditing(null);
+          }}
         />
       </PopoverAnchor>
       <PopoverContent
         className="w-auto p-0"
         align="start"
-        side="bottom"
         onOpenAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={(e) => e.preventDefault()}
+        // Keep focus in the input: clicking the calendar must not blur it
+        onMouseDown={(e) => e.preventDefault()}
         onInteractOutside={(e) => {
-          // Don't close if clicking the input itself
-          if (e.target === inputRef.current) {
-            e.preventDefault();
-          }
+          if (e.target === inputRef.current) e.preventDefault();
         }}
       >
         <Calendar
           mode="single"
-          selected={selectedDate || undefined}
-          onSelect={handleCalendarSelect}
+          required
+          selected={(editing ? editing.date : value) ?? undefined}
+          onSelect={(date) => {
+            if (!date) return;
+            onChange(date);
+            show(date, false);
+            setOpen(false);
+            if (inputRef.current) focusNextField(inputRef.current);
+          }}
           month={month}
           onMonthChange={setMonth}
         />

@@ -1,121 +1,81 @@
-import { ArrowDownToLine, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import * as React from "react";
-import { Combobox, type ComboboxGroup } from "@/components/Combobox";
+import { AmountInput, outInFields } from "@/components/AmountInput";
+import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
 import { FormInput } from "@/components/FormInput";
 import { FormActionButtons } from "@/components/Table";
-import { useBudgetCreator } from "@/hooks/useBudgetCreator";
-import { useBudgetGroups } from "@/hooks/useBudgetGroups";
-import { usePayeeAccountGroups } from "@/hooks/usePayeeAccountGroups";
-import { usePayeeCreator } from "@/hooks/usePayeeCreator";
 import { useTransactionFormKeyboard } from "@/hooks/useTransactionFormKeyboard";
 import { cn } from "@/lib/utils";
+import type { Ledger } from "@/models/Ledger";
 import type { Transaction, TransactionPosting } from "@/models/Transaction";
-import { formatCurrencyInput, parseCurrencyInput } from "@/utils/formatting";
 import { useLedger } from "@/utils/useLedger";
+import {
+  budgetOption,
+  budgetOptions,
+  type PayeeChoice,
+  payeeOption,
+  payeeOptions,
+} from "./entryOptions";
+import { isNewBudget, isNewPayee, newBudget, newPayee } from "./newEntries";
 
 const rowClasses = "bg-amber-50/50 border-amber-200";
 
-// Inner component for posting rows to manage local state
 interface PostingRowProps {
+  ledger: Ledger;
   posting: TransactionPosting;
   transaction: Transaction;
-  budgetGroups: ComboboxGroup<any>[];
-  createBudget: (name: string) => Promise<any>;
-  handleKeyDown: (e: React.KeyboardEvent) => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
 }
 
 const PostingRow = observer(function PostingRow({
+  ledger,
   posting,
   transaction,
-  budgetGroups,
-  createBudget,
-  handleKeyDown,
+  onKeyDown,
 }: PostingRowProps) {
-  // State for amount inputs (text-based for better UX)
-  const [outValue, setOutValue] = React.useState(() =>
-    posting.amount < 0 ? formatCurrencyInput(Math.abs(posting.amount)) : ""
-  );
-  const [inValue, setInValue] = React.useState(() =>
-    posting.amount > 0 ? formatCurrencyInput(posting.amount) : ""
-  );
-
-  // Writes to the draft as you type, so Enter saves what is shown
-  const setAmountText = (text: string, sign: 1 | -1) => {
-    (sign < 0 ? setOutValue : setInValue)(text);
-    if (text) (sign < 0 ? setInValue : setOutValue)("");
-    posting.setAmount(sign * Math.max(parseCurrencyInput(text) || 0, 0));
-  };
-  const reformat = (text: string, set: (text: string) => void) => {
-    const parsed = parseCurrencyInput(text);
-    set(parsed > 0 ? formatCurrencyInput(parsed) : "");
-  };
+  const amount = outInFields(posting.amount, (cents) => posting.setAmount(cents));
 
   return (
-    <tr className={rowClasses}>
-      {/* Empty cells for checkbox, date and payee columns */}
-      <td colSpan={3} className={rowClasses} />
-      <td className={cn("py-1 pr-2", rowClasses)} onKeyDown={handleKeyDown}>
+    <tr className={rowClasses} onKeyDown={onKeyDown}>
+      {/* Checkbox, date and payee columns */}
+      <td colSpan={3} />
+      <td className="py-1 pr-2">
         <Combobox
-          groups={budgetGroups}
-          value={
-            posting.budget
-              ? {
-                  id: posting.budget.id,
-                  label: posting.budget.isToBeBudgeted ? "Inflow" : posting.budget.name,
-                  budget: posting.budget,
-                  icon: posting.budget.isToBeBudgeted ? (
-                    <ArrowDownToLine className="mr-1.5" size={14} />
-                  ) : undefined,
-                }
-              : null
-          }
-          onValueChange={(option: any) => posting.setBudget(option.budget)}
-          onCreateNew={createBudget}
-          placeholder="Category..."
-          emptyText="No categories found."
+          aria-label="Category"
+          placeholder="Category"
+          noun="category"
+          options={budgetOptions(ledger, { none: true })}
+          value={posting.budget ? budgetOption(posting.budget) : null}
+          isNew={isNewBudget(ledger, posting.budget)}
+          onChange={(choice) => posting.setBudget(choice === "split" ? null : choice)}
+          onCreate={(name) => posting.setBudget(newBudget(ledger, name))}
         />
       </td>
-      <td className={cn("py-1 pr-2", rowClasses)} onKeyDown={handleKeyDown}>
+      <td className="py-1 pr-2">
         <FormInput
-          type="text"
+          aria-label="Note"
           value={posting.note}
           onChange={(e) => {
             posting.note = e.target.value;
           }}
-          placeholder="Note..."
+          placeholder="Note"
         />
       </td>
-      <td className={cn("py-1 pr-2", rowClasses)} onKeyDown={handleKeyDown}>
-        <FormInput
-          type="text"
-          className="font-mono tabular-nums text-right"
-          value={outValue}
-          onChange={(e) => setAmountText(e.target.value, -1)}
-          onBlur={() => reformat(outValue, setOutValue)}
-          placeholder="0,00"
-        />
+      <td className="py-1 pr-2">
+        <AmountInput aria-label="Out" {...amount.out} />
       </td>
-      <td className={cn("py-1 pr-2", rowClasses)} onKeyDown={handleKeyDown}>
-        <FormInput
-          type="text"
-          className="font-mono tabular-nums text-right"
-          value={inValue}
-          onChange={(e) => setAmountText(e.target.value, 1)}
-          onBlur={() => reformat(inValue, setInValue)}
-          placeholder="0,00"
-        />
+      <td className="py-1 pr-2">
+        <AmountInput aria-label="In" {...amount.in} />
       </td>
-      <td
-        className={cn("py-1 pr-2 text-center align-middle", rowClasses)}
-        onKeyDown={handleKeyDown}
-      >
+      <td className="py-1 pr-2 text-center align-middle">
         {transaction.postings.length > 1 && (
           <button
             type="button"
             onClick={() => transaction.removePosting(posting)}
             className="text-stone-400 hover:text-red-600 transition-colors"
+            aria-label="Remove split"
             title="Remove split"
           >
             <X size={16} />
@@ -139,53 +99,32 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
   onCancel,
   onConvertToTransfer,
 }: SplitTransactionFormRowProps) {
-  const { ledger } = useLedger();
-
-  // Refs for required fields
+  const ledger = useLedger().ledger!;
   const dateInputRef = React.useRef<HTMLInputElement>(null);
-  const payeeComboboxRef = React.useRef<HTMLInputElement>(null);
 
-  // Use keyboard handling hook
   const { handleKeyDown, handleCancel, handleSave } = useTransactionFormKeyboard({
     onSave,
     onCancel,
-    validate: () => {
-      // Check required fields: date, payee
-      if (!transaction.date) {
-        return dateInputRef.current;
-      }
-      if (!transaction.payee) {
-        return payeeComboboxRef.current;
-      }
-      return null;
-    },
+    validate: () => (transaction.date ? null : dateInputRef.current),
   });
 
-  // Auto-focus date input when entering edit mode
   React.useEffect(() => {
     dateInputRef.current?.focus();
   }, []);
 
-  // Create payee/account groups
-  const payeeGroups = usePayeeAccountGroups(ledger!, transaction.account?.id);
-
-  // Group budgets by category (without split option - already in split mode)
-  const budgetGroups = useBudgetGroups(ledger!, { includeNoneOption: true });
-
-  // Creators for inline creation
-  const createPayee = usePayeeCreator(ledger!);
-  const createBudget = useBudgetCreator(ledger!);
+  const choosePayee = (choice: PayeeChoice | null) => {
+    if (choice && "account" in choice) onConvertToTransfer?.(choice.account.id);
+    else transaction.payee = choice?.payee ?? null;
+  };
 
   return (
     <>
-      {/* Header row with date and shared payee */}
-      <tr className={cn(rowClasses, "border-t-2")}>
-        <td className="p-1 pl-8 align-top pt-3" onKeyDown={handleKeyDown}>
-          <input type="checkbox" className="rounded" />
-        </td>
-        <td className="py-2 pr-2" onKeyDown={handleKeyDown}>
+      <tr className={cn(rowClasses, "border-t-2")} onKeyDown={handleKeyDown}>
+        <td className="p-1 pl-8" />
+        <td className="py-2 pr-2">
           <DatePicker
             ref={dateInputRef}
+            aria-label="Date"
             className="tabular-nums"
             value={transaction.date}
             onChange={(date) => {
@@ -193,54 +132,37 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
             }}
           />
         </td>
-        <td className="py-2 pr-2" onKeyDown={handleKeyDown}>
+        <td className="py-2 pr-2">
           <Combobox
-            ref={payeeComboboxRef}
-            groups={payeeGroups}
-            value={
-              transaction.payee
-                ? {
-                    id: `payee-${transaction.payee.id}`,
-                    label: transaction.payee.name,
-                    payee: transaction.payee,
-                  }
-                : null
-            }
-            onValueChange={(option: any) => {
-              // Check if an account was selected
-              if (option.account) {
-                // Convert to transfer
-                onConvertToTransfer?.(option.account.id);
-              } else if (option.payee) {
-                // Set payee
-                transaction.payee = option.payee;
-              }
+            aria-label="Payee"
+            placeholder="Payee"
+            noun="payee"
+            options={payeeOptions(ledger, transaction.account?.id)}
+            value={transaction.payee ? payeeOption(transaction.payee) : null}
+            isNew={isNewPayee(ledger, transaction.payee)}
+            onChange={choosePayee}
+            onCreate={(name) => {
+              transaction.payee = newPayee(ledger, name);
             }}
-            onCreateNew={createPayee}
-            placeholder="Select payee..."
-            emptyText="No payees found."
           />
         </td>
-        {/* Empty cells for budget, note, out, in */}
+        {/* Category, note, out and in are per split */}
         <td colSpan={4} />
-        <td className="pr-2 text-center align-top pt-2" onKeyDown={handleKeyDown}>
+        <td className="pr-2 text-center">
           <FormActionButtons onSave={handleSave} onCancel={handleCancel} />
         </td>
       </tr>
 
-      {/* Posting rows */}
       {transaction.postings.map((posting) => (
         <PostingRow
           key={posting.id}
+          ledger={ledger}
           posting={posting}
           transaction={transaction}
-          budgetGroups={budgetGroups}
-          createBudget={createBudget}
-          handleKeyDown={handleKeyDown}
+          onKeyDown={handleKeyDown}
         />
       ))}
 
-      {/* Add split button row */}
       <tr className={cn(rowClasses, "border-b-2")}>
         <td colSpan={8} className="py-1 pl-8 pr-2">
           <button

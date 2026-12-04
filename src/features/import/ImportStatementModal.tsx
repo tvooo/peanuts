@@ -1,8 +1,8 @@
-import { ArrowDownToLine, ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
-import { Combobox } from "@/components/Combobox";
+import { Combobox, type ComboboxOption } from "@/components/Combobox";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,10 +12,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useBudgetCreator } from "@/hooks/useBudgetCreator";
-import { type BudgetOption, useBudgetGroups } from "@/hooks/useBudgetGroups";
-import { type PayeeAccountOption, usePayeeAccountGroups } from "@/hooks/usePayeeAccountGroups";
-import { usePayeeCreator } from "@/hooks/usePayeeCreator";
+import {
+  accountOption,
+  budgetOption,
+  budgetOptions,
+  type PayeeChoice,
+  payeeOption,
+  payeeOptions,
+} from "@/features/budget/entryOptions";
+import {
+  addBudget,
+  addPayee,
+  isNewBudget,
+  isNewPayee,
+  newBudget,
+  newPayee,
+} from "@/features/budget/newEntries";
 import type { Account } from "@/models/Account";
 import type { Budget } from "@/models/Budget";
 import type { Ledger } from "@/models/Ledger";
@@ -64,21 +76,9 @@ export function cleanPayeeName(rawName: string): string {
 }
 
 /** The row's target as a combobox value: an account (transfer) or a payee. */
-function payeeCellValue(reviewRow: ReviewRow): PayeeAccountOption | null {
-  if (reviewRow.transferAccount) {
-    return {
-      id: `account-${reviewRow.transferAccount.id}`,
-      label: reviewRow.transferAccount.name,
-      account: reviewRow.transferAccount,
-    };
-  }
-  if (reviewRow.payee) {
-    return {
-      id: `payee-${reviewRow.payee.id}`,
-      label: reviewRow.payee.name,
-      payee: reviewRow.payee,
-    };
-  }
+function payeeCellValue(reviewRow: ReviewRow): ComboboxOption<PayeeChoice> | null {
+  if (reviewRow.transferAccount) return accountOption(reviewRow.transferAccount);
+  if (reviewRow.payee) return payeeOption(reviewRow.payee);
   return null;
 }
 
@@ -124,16 +124,14 @@ export const ImportStatementModal = observer(function ImportStatementModal({
     }
   }, [ledger, account, statement]);
 
-  const budgetGroups = useBudgetGroups(ledger, { includeNoneOption: true });
-  const payeeGroups = usePayeeAccountGroups(ledger!, account.id);
-  const createPayee = usePayeeCreator(ledger!);
-  const createBudget = useBudgetCreator(ledger!);
-
   const updateRow = (index: number, patch: Partial<ReviewRow>) => {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
 
   if (!ledger || !statement) return null;
+
+  const budgetChoices = budgetOptions(ledger, { none: true });
+  const payeeChoices = payeeOptions(ledger, account.id);
 
   const included = rows.filter((r) => r.include);
   const newCount = included.filter((r) => r.duplicate === null).length;
@@ -144,8 +142,13 @@ export const ImportStatementModal = observer(function ImportStatementModal({
   const skippedCount = rows.length - included.length;
   const newPayeeCount = new Set(
     included
-      .filter((r) => r.duplicate === null && !r.payee && !r.transferAccount && r.row.rawPayee)
-      .map((r) => normalizePayeeName(r.row.rawPayee))
+      .filter((r) => r.duplicate === null && !r.transferAccount)
+      .map((r) =>
+        r.payee
+          ? isNewPayee(ledger, r.payee) && normalizePayeeName(r.payee.name)
+          : r.row.rawPayee && normalizePayeeName(r.row.rawPayee)
+      )
+      .filter(Boolean)
   ).size;
 
   const handleImport = () => {
@@ -190,14 +193,14 @@ export const ImportStatementModal = observer(function ImportStatementModal({
           }
           // Only cross-type transfers move money in or out of the budget
           if (transfer.isCrossType) {
-            transfer.budget = reviewRow.budget;
+            transfer.budget = addBudget(ledger, reviewRow.budget);
           }
           ledger.transfers.push(transfer);
           transfer.markImported(account, row.importId);
           continue;
         }
 
-        let payee = reviewRow.payee;
+        let payee = addPayee(ledger, reviewRow.payee);
         if (!payee && row.rawPayee) {
           const key = normalizePayeeName(row.rawPayee);
           payee = createdPayees.get(key) ?? null;
@@ -220,7 +223,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
         const posting = new TransactionPosting({ ledger, id: null });
         posting.amount = row.amount;
         posting.note = row.memo;
-        posting.budget = reviewRow.budget;
+        posting.budget = addBudget(ledger, reviewRow.budget);
         ledger.transactionPostings.push(posting);
 
         const transaction = new Transaction({ ledger, id: null });
@@ -331,31 +334,39 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                     <td className="py-2 pr-4">
                       {duplicate === null && (
                         <Combobox
-                          groups={payeeGroups}
+                          aria-label="Payee"
+                          noun="payee"
+                          options={payeeChoices}
                           value={payeeCellValue(reviewRow)}
-                          onValueChange={(option: PayeeAccountOption) => {
-                            if (option.account) {
+                          isNew={isNewPayee(ledger, reviewRow.payee)}
+                          onChange={(choice) => {
+                            if (choice && "account" in choice) {
                               // Turn the row into a transfer to/from that account
                               updateRow(index, {
-                                transferAccount: option.account,
+                                transferAccount: choice.account,
                                 payee: null,
                                 budget:
-                                  option.account.type === account.type ? null : reviewRow.budget,
+                                  choice.account.type === account.type ? null : reviewRow.budget,
                               });
-                            } else if (option.payee) {
+                            } else {
+                              const payee = choice?.payee ?? null;
                               updateRow(index, {
-                                payee: option.payee,
+                                payee,
                                 transferAccount: null,
                                 // Refresh the category suggestion unless already set
-                                budget: reviewRow.budget ?? suggestBudget(ledger, option.payee),
+                                budget: reviewRow.budget ?? suggestBudget(ledger, payee),
                               });
                             }
                           }}
-                          onCreateNew={createPayee}
+                          onCreate={(name) =>
+                            updateRow(index, {
+                              payee: newPayee(ledger, name),
+                              transferAccount: null,
+                            })
+                          }
                           placeholder={
                             row.rawPayee ? `Create "${cleanPayeeName(row.rawPayee)}"` : "No payee"
                           }
-                          emptyText="No payees found."
                         />
                       )}
                     </td>
@@ -368,27 +379,16 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                       )}
                       {duplicate === null && needsCategory && (
                         <Combobox
-                          groups={budgetGroups}
-                          value={
-                            reviewRow.budget
-                              ? {
-                                  id: reviewRow.budget.id,
-                                  label: reviewRow.budget.isToBeBudgeted
-                                    ? "Inflow"
-                                    : reviewRow.budget.name,
-                                  budget: reviewRow.budget,
-                                  icon: reviewRow.budget.isToBeBudgeted ? (
-                                    <ArrowDownToLine className="mr-1.5" size={14} />
-                                  ) : undefined,
-                                }
-                              : null
-                          }
-                          onValueChange={(option: BudgetOption) =>
-                            updateRow(index, { budget: option.budget })
-                          }
-                          onCreateNew={createBudget}
+                          aria-label="Category"
+                          noun="category"
+                          options={budgetChoices}
+                          value={reviewRow.budget ? budgetOption(reviewRow.budget) : null}
+                          isNew={isNewBudget(ledger, reviewRow.budget)}
+                          onChange={(choice) => {
+                            if (choice !== "split") updateRow(index, { budget: choice });
+                          }}
+                          onCreate={(name) => updateRow(index, { budget: newBudget(ledger, name) })}
                           placeholder="No category"
-                          emptyText="No categories found."
                         />
                       )}
                     </td>

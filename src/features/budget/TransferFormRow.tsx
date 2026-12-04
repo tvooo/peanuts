@@ -1,15 +1,21 @@
 import { observer } from "mobx-react-lite";
 import * as React from "react";
+import { AmountInput, outInFields } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
 import { FormInput } from "@/components/FormInput";
 import { FormActionButtons } from "@/components/Table";
-import { type BudgetOption, useBudgetGroups } from "@/hooks/useBudgetGroups";
-import { usePayeeAccountGroups } from "@/hooks/usePayeeAccountGroups";
 import { useTransactionFormKeyboard } from "@/hooks/useTransactionFormKeyboard";
 import type { Transfer } from "@/models/Transfer";
-import { formatCurrencyInput, parseCurrencyInput } from "@/utils/formatting";
 import { useLedger } from "@/utils/useLedger";
+import {
+  accountOption,
+  type BudgetChoice,
+  budgetOption,
+  budgetOptions,
+  type PayeeChoice,
+  payeeOptions,
+} from "./entryOptions";
 
 interface TransferFormRowProps {
   transfer: Transfer;
@@ -28,98 +34,60 @@ export const TransferFormRow = observer(function TransferFormRow({
   onCancel,
   onConvertToTransaction,
 }: TransferFormRowProps) {
-  const { ledger } = useLedger();
-
-  // Determine which account is the "other" account (not the current one)
+  const ledger = useLedger().ledger!;
+  const currentAccount = ledger.accounts.find((a) => a.id === currentAccountId) ?? null;
   const isFromAccount = transfer.fromAccount?.id === currentAccountId;
   const otherAccount = isFromAccount ? transfer.toAccount : transfer.fromAccount;
+  // Between a budget and a tracking account, money enters or leaves the budget: it needs a category
+  const isCrossType =
+    !!currentAccount && !!otherAccount && currentAccount.type !== otherAccount.type;
 
-  // Refs for required fields
   const dateInputRef = React.useRef<HTMLInputElement>(null);
-  const accountComboboxRef = React.useRef<HTMLInputElement>(null);
-  const budgetComboboxRef = React.useRef<HTMLInputElement>(null);
-  const outInputRef = React.useRef<HTMLInputElement>(null);
-  const inInputRef = React.useRef<HTMLInputElement>(null);
+  const accountInputRef = React.useRef<HTMLInputElement>(null);
+  const budgetInputRef = React.useRef<HTMLInputElement>(null);
 
-  // Get budget groups for cross-type transfers
-  const budgetGroups = useBudgetGroups(ledger);
-
-  // Check if this is a cross-type transfer (budget ↔ tracking)
-  const currentAccount = ledger?.accounts.find((a) => a.id === currentAccountId);
-  const isCrossType = currentAccount && otherAccount && currentAccount.type !== otherAccount.type;
-
-  // State for amount inputs (text-based for better UX)
-  // For transfers: Out = sending from current account, In = receiving to current account
-  const [outValue, setOutValue] = React.useState(() =>
-    isFromAccount && transfer.amount > 0 ? formatCurrencyInput(transfer.amount) : ""
-  );
-  const [inValue, setInValue] = React.useState(() =>
-    !isFromAccount && transfer.amount > 0 ? formatCurrencyInput(transfer.amount) : ""
-  );
-
-  // Use keyboard handling hook
   const { handleKeyDown, handleCancel, handleSave } = useTransactionFormKeyboard({
     onSave,
     onCancel,
     validate: () => {
-      // Check required fields: date, other account, amount
-      if (!transfer.date) {
-        return dateInputRef.current;
-      }
-      if (!otherAccount) {
-        return accountComboboxRef.current;
-      }
-      // Sync amount from input fields before checking (Enter may fire before blur)
-      if (outValue) {
-        const parsed = parseCurrencyInput(outValue);
-        if (parsed > 0) {
-          transfer.amount = parsed;
-          // If entering in Out, ensure current account is the fromAccount
-          if (!isFromAccount && otherAccount) {
-            const currentAccount = ledger!.accounts.find((a) => a.id === currentAccountId);
-            transfer.fromAccount = currentAccount ?? null;
-            transfer.toAccount = otherAccount;
-          }
-        }
-      } else if (inValue) {
-        const parsed = parseCurrencyInput(inValue);
-        if (parsed > 0) {
-          transfer.amount = parsed;
-          // If entering in In, ensure current account is the toAccount
-          if (isFromAccount && otherAccount) {
-            const currentAccount = ledger!.accounts.find((a) => a.id === currentAccountId);
-            transfer.toAccount = currentAccount ?? null;
-            transfer.fromAccount = otherAccount;
-          }
-        }
-      }
-      if (transfer.amount === 0 || Number.isNaN(transfer.amount)) {
-        return outInputRef.current;
-      }
-      // Require budget for cross-type transfers
-      if (isCrossType && !transfer.budget) {
-        return budgetComboboxRef.current;
-      }
+      if (!transfer.date) return dateInputRef.current;
+      if (!otherAccount) return accountInputRef.current;
+      if (isCrossType && !transfer.budget) return budgetInputRef.current;
       return null;
     },
   });
 
-  // Auto-focus date input when entering edit mode
   React.useEffect(() => {
     dateInputRef.current?.focus();
   }, []);
 
-  // Create account/payee groups
-  const accountPayeeGroups = usePayeeAccountGroups(ledger!, currentAccountId);
+  const chooseAccount = (choice: PayeeChoice | null) => {
+    if (!choice) return;
+    if ("payee" in choice) {
+      onConvertToTransaction?.();
+      return;
+    }
+    if (isFromAccount) transfer.toAccount = choice.account;
+    else transfer.fromAccount = choice.account;
+    if (choice.account.type === currentAccount?.type) transfer.budget = null;
+  };
+
+  // Seen from the current account: negative flows out of it, positive into it
+  const signedAmount = isFromAccount ? -transfer.amount : transfer.amount;
+  const amount = outInFields(signedAmount, (cents) => {
+    transfer.amount = Math.abs(cents);
+    if (!cents || !otherAccount) return;
+    transfer.fromAccount = cents < 0 ? currentAccount : otherAccount;
+    transfer.toAccount = cents < 0 ? otherAccount : currentAccount;
+  });
 
   return (
-    <tr className={rowClasses}>
-      <td className="p-1 pl-8 align-middle" onKeyDown={handleKeyDown}>
-        <input type="checkbox" className="rounded" />
-      </td>
-      <td className="py-2 pr-2" onKeyDown={handleKeyDown}>
+    <tr className={rowClasses} onKeyDown={handleKeyDown}>
+      <td className="p-1 pl-8" />
+      <td className="py-2 pr-2">
         <DatePicker
           ref={dateInputRef}
+          aria-label="Date"
           className="tabular-nums"
           value={transfer.date}
           onChange={(date) => {
@@ -127,60 +95,27 @@ export const TransferFormRow = observer(function TransferFormRow({
           }}
         />
       </td>
-      <td className="pr-2" onKeyDown={handleKeyDown}>
+      <td className="pr-2">
         <Combobox
-          ref={accountComboboxRef}
-          groups={accountPayeeGroups}
-          value={
-            otherAccount
-              ? {
-                  id: `account-${otherAccount.id}`,
-                  label: otherAccount.name,
-                  account: otherAccount,
-                }
-              : null
-          }
-          onValueChange={(option: any) => {
-            // Check if an account was selected
-            if (option.account) {
-              // Update the transfer's to/from account
-              if (isFromAccount) {
-                transfer.toAccount = option.account;
-              } else {
-                transfer.fromAccount = option.account;
-              }
-              // Clear budget if switching to same-type transfer
-              if (currentAccount && option.account.type === currentAccount.type) {
-                transfer.budget = null;
-              }
-            } else if (option.payee) {
-              // Convert to transaction
-              onConvertToTransaction?.();
-            }
-          }}
-          placeholder="Select account..."
-          emptyText="No accounts found."
+          ref={accountInputRef}
+          aria-label="Account"
+          placeholder="Account"
+          options={payeeOptions(ledger, currentAccountId)}
+          value={otherAccount ? accountOption(otherAccount) : null}
+          onChange={chooseAccount}
         />
       </td>
-      <td className="pr-2" onKeyDown={handleKeyDown}>
+      <td className="pr-2">
         {isCrossType ? (
           <Combobox
-            ref={budgetComboboxRef}
-            groups={budgetGroups}
-            value={
-              transfer.budget
-                ? {
-                    id: transfer.budget.id,
-                    label: transfer.budget.name,
-                    budget: transfer.budget,
-                  }
-                : null
-            }
-            onValueChange={(option: BudgetOption) => {
-              transfer.budget = option.budget;
+            ref={budgetInputRef}
+            aria-label="Category"
+            placeholder="Category"
+            options={budgetOptions(ledger)}
+            value={transfer.budget ? budgetOption(transfer.budget) : null}
+            onChange={(choice: BudgetChoice) => {
+              if (choice !== "split") transfer.budget = choice;
             }}
-            placeholder="Select budget..."
-            emptyText="No budgets found."
           />
         ) : (
           <div className="h-9 px-3 py-1 text-sm text-muted-foreground italic flex items-center">
@@ -188,84 +123,22 @@ export const TransferFormRow = observer(function TransferFormRow({
           </div>
         )}
       </td>
-      <td className="pr-2" onKeyDown={handleKeyDown}>
+      <td className="pr-2">
         <FormInput
-          type="text"
+          aria-label="Note"
           value={transfer.note}
           onChange={(e) => {
             transfer.note = e.target.value;
           }}
         />
       </td>
-      <td className="pr-2" onKeyDown={handleKeyDown}>
-        <FormInput
-          ref={outInputRef}
-          type="text"
-          className="font-mono tabular-nums text-right"
-          value={outValue}
-          onChange={(e) => {
-            setOutValue(e.target.value);
-            // Clear the other field when typing here
-            if (e.target.value) {
-              setInValue("");
-            }
-          }}
-          onBlur={() => {
-            const parsed = parseCurrencyInput(outValue);
-            if (parsed > 0) {
-              transfer.amount = parsed;
-              // If entering in Out, ensure current account is the fromAccount
-              if (!isFromAccount && otherAccount) {
-                // Swap the accounts
-                const currentAccount = ledger!.accounts.find((a) => a.id === currentAccountId);
-                transfer.fromAccount = currentAccount ?? null;
-                transfer.toAccount = otherAccount;
-              }
-              setOutValue(formatCurrencyInput(parsed));
-            } else if (!outValue) {
-              // Field is empty, don't change anything
-            } else {
-              setOutValue("");
-            }
-          }}
-          placeholder="0,00"
-        />
+      <td className="pr-2">
+        <AmountInput aria-label="Out" {...amount.out} />
       </td>
-      <td className="pr-2" onKeyDown={handleKeyDown}>
-        <FormInput
-          ref={inInputRef}
-          type="text"
-          className="font-mono tabular-nums text-right"
-          value={inValue}
-          onChange={(e) => {
-            setInValue(e.target.value);
-            // Clear the other field when typing here
-            if (e.target.value) {
-              setOutValue("");
-            }
-          }}
-          onBlur={() => {
-            const parsed = parseCurrencyInput(inValue);
-            if (parsed > 0) {
-              transfer.amount = parsed;
-              // If entering in In, ensure current account is the toAccount
-              if (isFromAccount && otherAccount) {
-                // Swap the accounts
-                const currentAccount = ledger!.accounts.find((a) => a.id === currentAccountId);
-                transfer.toAccount = currentAccount ?? null;
-                transfer.fromAccount = otherAccount;
-              }
-              setInValue(formatCurrencyInput(parsed));
-            } else if (!inValue) {
-              // Field is empty, don't change anything
-            } else {
-              setInValue("");
-            }
-          }}
-          placeholder="0,00"
-        />
+      <td className="pr-2">
+        <AmountInput aria-label="In" {...amount.in} />
       </td>
-      <td className="pr-2 text-center" onKeyDown={handleKeyDown}>
+      <td className="pr-2 text-center">
         <FormActionButtons onSave={handleSave} onCancel={handleCancel} />
       </td>
     </tr>
