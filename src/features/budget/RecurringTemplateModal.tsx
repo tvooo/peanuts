@@ -1,10 +1,11 @@
-import { isValid, parseISO, startOfDay } from "date-fns";
-import { ArrowDownToLine } from "lucide-react";
+import { startOfDay } from "date-fns";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RRule } from "rrule";
+import { AmountInput } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
+import { DatePicker } from "@/components/DatePicker";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,15 +16,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useBudgetGroups } from "@/hooks/useBudgetGroups";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
-import { Budget } from "@/models/Budget";
-import { Payee } from "@/models/Payee";
+import type { Budget } from "@/models/Budget";
+import type { Payee } from "@/models/Payee";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
-import { formatDateIsoShort } from "@/utils/formatting";
 import { processRecurringTemplates } from "@/utils/recurringTransactions";
 import { useLedger } from "@/utils/useLedger";
+import { budgetOption, budgetOptions, payeeOption } from "./entryOptions";
+import { addBudget, addPayee, isNewBudget, isNewPayee, newBudget, newPayee } from "./newEntries";
 
 type FrequencyType = "weekly" | "biweekly" | "monthly" | "yearly";
 
@@ -72,7 +73,8 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
   const [account, setAccount] = useState<Account | null>(null);
   const [payee, setPayee] = useState<Payee | null>(null);
   const [budget, setBudget] = useState<Budget | null>(null);
-  const [amount, setAmount] = useState<string>("");
+  /** Cents; negative is spending */
+  const [amount, setAmount] = useState(0);
   const [note, setNote] = useState<string>("");
 
   // Schedule state
@@ -95,7 +97,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
       setAccount(template.account);
       setPayee(template.payee);
       setBudget(template.budget);
-      setAmount(template.amount.toString());
+      setAmount(template.amount);
       setNote(template.note || "");
       setStartDate(template.startDate);
       setHasEndDate(!!template.endDate);
@@ -148,7 +150,6 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
   }, [template]);
 
   // Group budgets by category
-  const budgetGroups = useBudgetGroups(ledger);
 
   // Generate RRULE string based on current settings
   const generateRRuleString = useCallback((): string => {
@@ -203,7 +204,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
     setAccount(null);
     setPayee(null);
     setBudget(null);
-    setAmount("");
+    setAmount(0);
     setNote("");
     setFrequency("monthly");
     setDayOfWeek(RRule.MO.weekday);
@@ -222,9 +223,9 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
       const newTemplate = new RecurringTemplate({ ledger, id: null });
       newTemplate.rruleString = generateRRuleString();
       newTemplate.account = account;
-      newTemplate.payee = payee;
-      newTemplate.budget = budget;
-      newTemplate.amount = parseInt(amount, 10) || 0;
+      newTemplate.payee = addPayee(ledger, payee);
+      newTemplate.budget = addBudget(ledger, budget);
+      newTemplate.amount = amount;
       newTemplate.note = note;
       newTemplate.startDate = startOfDay(startDate);
       newTemplate.endDate = hasEndDate && endDate ? startOfDay(endDate) : null;
@@ -247,9 +248,9 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
     runInAction(() => {
       template.rruleString = generateRRuleString();
       template.account = account;
-      template.payee = payee;
-      template.budget = budget;
-      template.amount = parseInt(amount, 10) || 0;
+      template.payee = addPayee(ledger, payee);
+      template.budget = addBudget(ledger, budget);
+      template.amount = amount;
       template.note = note;
       template.startDate = startOfDay(startDate);
       template.endDate = hasEndDate && endDate ? startOfDay(endDate) : null;
@@ -386,42 +387,23 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                   Payee
                 </label>
                 <div className="col-span-3">
-                  <Combobox
-                    id="payee"
-                    options={
-                      ledger?.payees.map((p) => ({
-                        id: p.id,
-                        label: p.name,
-                        payee: p,
-                      })) || []
-                    }
-                    value={
-                      payee
-                        ? {
-                            id: payee.id,
-                            label: payee.name,
-                            payee: payee,
-                          }
-                        : null
-                    }
-                    onValueChange={(option: any) => setPayee(option.payee)}
-                    onCreateNew={(name) => {
-                      return new Promise<any>((resolve) => {
-                        runInAction(() => {
-                          const newPayee = new Payee({ ledger: ledger!, id: null });
-                          newPayee.name = name;
-                          ledger!.payees.push(newPayee);
-                          resolve({
-                            id: newPayee.id,
-                            label: newPayee.name,
-                            payee: newPayee,
-                          });
-                        });
-                      });
-                    }}
-                    placeholder="Select payee..."
-                    emptyText="No payees found."
-                  />
+                  {ledger && (
+                    <Combobox
+                      id="payee"
+                      noun="payee"
+                      options={ledger.payees
+                        .slice()
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map(payeeOption)}
+                      value={payee ? payeeOption(payee) : null}
+                      isNew={isNewPayee(ledger, payee)}
+                      onChange={(choice) =>
+                        setPayee(choice && "payee" in choice ? choice.payee : null)
+                      }
+                      onCreate={(name) => setPayee(newPayee(ledger, name))}
+                      placeholder="Payee"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -430,53 +412,31 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                   Category
                 </label>
                 <div className="col-span-3">
-                  <Combobox
-                    id="category"
-                    groups={budgetGroups}
-                    value={
-                      budget
-                        ? {
-                            id: budget.id,
-                            label: budget.isToBeBudgeted ? "Inflow" : budget.name,
-                            budget: budget,
-                            icon: budget.isToBeBudgeted ? (
-                              <ArrowDownToLine className="mr-1.5" size={14} />
-                            ) : undefined,
-                          }
-                        : null
-                    }
-                    onValueChange={(option: any) => setBudget(option.budget)}
-                    onCreateNew={(name) => {
-                      return new Promise<any>((resolve) => {
-                        runInAction(() => {
-                          const newBudget = new Budget({ ledger: ledger!, id: null });
-                          newBudget.name = name;
-                          ledger!._budgets.push(newBudget);
-                          resolve({
-                            id: newBudget.id,
-                            label: newBudget.name,
-                            budget: newBudget,
-                          });
-                        });
-                      });
-                    }}
-                    placeholder="Select category..."
-                    emptyText="No categories found."
-                  />
+                  {ledger && (
+                    <Combobox
+                      id="category"
+                      noun="category"
+                      options={budgetOptions(ledger, { none: true })}
+                      value={budget ? budgetOption(budget) : null}
+                      isNew={isNewBudget(ledger, budget)}
+                      onChange={(choice) => setBudget(choice === "split" ? null : choice)}
+                      onCreate={(name) => setBudget(newBudget(ledger, name))}
+                      placeholder="Category"
+                    />
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-4 items-center gap-4">
                 <label htmlFor="amount" className="text-right text-sm">
-                  Amount (cents)
+                  Amount
                 </label>
-                <Input
+                <AmountInput
                   id="amount"
-                  type="number"
-                  className="col-span-3 tabular-nums"
+                  className="col-span-3"
+                  title="Negative for spending, e.g. -12,50"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="0"
+                  onCommit={(cents) => setAmount(cents ?? 0)}
                 />
               </div>
 
@@ -573,16 +533,9 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
 
               <div className="grid grid-cols-4 items-center gap-4">
                 <div className="text-right text-sm">Start date</div>
-                <Input
-                  type="date"
-                  className="col-span-3"
-                  value={formatDateIsoShort(startDate)}
-                  onChange={(e) => {
-                    // Clearing the field leaves the last valid date
-                    const date = parseISO(e.target.value);
-                    if (isValid(date)) setStartDate(date);
-                  }}
-                />
+                <div className="col-span-3">
+                  <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
+                </div>
               </div>
 
               <div className="grid grid-cols-4 items-center gap-4">
@@ -600,15 +553,9 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                     className="rounded"
                   />
                   {hasEndDate && (
-                    <Input
-                      type="date"
-                      className="flex-1"
-                      value={endDate ? formatDateIsoShort(endDate) : ""}
-                      onChange={(e) => {
-                        const date = parseISO(e.target.value);
-                        setEndDate(isValid(date) ? date : null);
-                      }}
-                    />
+                    <div className="flex-1">
+                      <DatePicker aria-label="End date" value={endDate} onChange={setEndDate} />
+                    </div>
                   )}
                   {!hasEndDate && (
                     <span className="text-sm text-muted-foreground">No end date</span>

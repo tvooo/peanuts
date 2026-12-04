@@ -15,12 +15,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { evaluateAmount } from "@/lib/amountExpression";
 import { emptyFilterState, type FilterState, matchesFilters } from "@/lib/filters";
 import { Assignment } from "@/models/Assignment";
 import type { Budget, BudgetCategory } from "@/models/Budget";
 import type { Goal } from "@/models/Goal";
 import type { Ledger } from "@/models/Ledger";
-import { formatCurrencyInput, parseCurrencyInput } from "@/utils/formatting";
+import { formatCurrencyInput } from "@/utils/formatting";
 import { ActivityPopover } from "./ActivityPopover";
 import { BudgetPanel } from "./BudgetPanel";
 import { budgetFilters } from "./budgetFilters";
@@ -70,7 +71,8 @@ function AssignmentInput({
 
   const handleBlur = () => {
     if (closed.current) return;
-    const parsed = parseCurrencyInput(value, true);
+    // Empty is zero; text that isn't an amount keeps the current one
+    const parsed = evaluateAmount(value) ?? (value.trim() ? assignment.amount : 0);
     commit(parsed);
     setValue(formatCurrencyInput(parsed));
     setPopoverOpen(false);

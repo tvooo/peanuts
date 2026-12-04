@@ -92,11 +92,11 @@ export class Transaction extends Model {
     return this.postings.some((p) => !p.budget);
   }
 
+  /** Adds a posting to a draft; `copyFrom` adds it to the ledger when the draft is saved */
   @action
   addPosting() {
     const posting = new TransactionPosting({ ledger: this.ledger!, id: null });
     posting.amount = 0;
-    this.ledger!.transactionPostings.push(posting);
     this.postings.push(posting);
   }
 

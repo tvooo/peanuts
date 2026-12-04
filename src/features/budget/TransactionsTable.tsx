@@ -9,7 +9,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { startOfDay } from "date-fns";
 import { sortBy } from "lodash";
 import { CalendarPlus, CheckCheck, CheckCircle, Trash2 } from "lucide-react";
-import { computed } from "mobx";
+import { computed, runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import * as React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -29,6 +29,7 @@ import { RecurringTemplate } from "@/models/RecurringTemplate";
 import { Transaction } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
 import { BalanceAssertionRow } from "./BalanceAssertionRow";
+import { addNewEntries } from "./newEntries";
 import { RecurringTemplateModal } from "./RecurringTemplateModal";
 import { SplitTransactionFormRow } from "./SplitTransactionFormRow";
 import { TransactionFormRow } from "./TransactionFormRow";
@@ -95,6 +96,19 @@ function isEdited({ original, draft }: EditingState): boolean {
   return snapshot(original) !== snapshot(draft);
 }
 
+/** Copies a draft to what it was cloned from, adding the payees and categories new in it */
+function saveDraft(
+  ledger: Ledger,
+  original: Transaction | Transfer,
+  draft: Transaction | Transfer
+) {
+  runInAction(() => {
+    addNewEntries(ledger, draft);
+    if (original instanceof Transaction && draft instanceof Transaction) original.copyFrom(draft);
+    else if (original instanceof Transfer && draft instanceof Transfer) original.copyFrom(draft);
+  });
+}
+
 function discardNew(ledger: Ledger, state: EditingState) {
   if (state.type === "transaction") ledger.deleteTransaction(state.original);
   else ledger.deleteTransfer(state.original);
@@ -120,11 +134,13 @@ export const TransactionsTable = observer(function TransactionsTable({
   // Draft editing state - tracks which original is being edited and its draft
   const [editingState, setEditingState] = useState<EditingState | null>(null);
 
-  // Switches editing to another row. Edited drafts are kept: Enter saves them, Escape discards.
+  // Switches editing to another row, unless the open one has changes: Enter saves them, Escape
+  // discards them. An unchanged new row is discarded. Returns whether it switched.
   const startEditing = useCallback(
-    (next: EditingState) => {
+    (next: EditingState): boolean => {
       if (editingState) {
-        if (editingState.original === next.original || isEdited(editingState)) return;
+        if (editingState.original === next.original) return true;
+        if (isEdited(editingState)) return false;
         if (editingState.isNew) discardNew(ledger, editingState);
       }
       setExpandedIds((prev) => {
@@ -133,9 +149,13 @@ export const TransactionsTable = observer(function TransactionsTable({
         return ids;
       });
       setEditingState(next);
+      return true;
     },
     [editingState, ledger]
   );
+  const editingOriginal = editingState?.original ?? null;
+  // Bumped to bring the row being edited into view again
+  const [scrollRequest, setScrollRequest] = useState(0);
 
   // Context menu state
   const [contextTarget, setContextTarget] = useState<{
@@ -147,36 +167,24 @@ export const TransactionsTable = observer(function TransactionsTable({
   // Recurring template modal state
   const [recurringTemplate, setRecurringTemplate] = useState<RecurringTemplate | null>(null);
 
-  // Auto-enter edit mode for newly created transactions/transfers
+  // Edit rows created by "New transaction" or a conversion. While the open row has changes, the
+  // new row is dropped again and the open row shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per requested row
   React.useEffect(() => {
-    if (autoEditTransactionId && !editingState) {
-      const transaction = ledger.transactions.find((t) => t.id === autoEditTransactionId);
-      if (transaction) {
-        setEditingState({
-          type: "transaction",
-          original: transaction,
-          draft: transaction.clone(),
-          isNew: true, // Mark as new so we can delete on cancel
-        });
-        onAutoEditProcessed?.();
-      }
+    const transaction = ledger.transactions.find((t) => t.id === autoEditTransactionId);
+    const transfer = ledger.transfers.find((t) => t.id === autoEditTransferId);
+    const next: EditingState | null = transaction
+      ? { type: "transaction", original: transaction, draft: transaction.clone(), isNew: true }
+      : transfer
+        ? { type: "transfer", original: transfer, draft: transfer.clone(), isNew: true }
+        : null;
+    if (!next) return;
+    onAutoEditProcessed?.();
+    if (!startEditing(next)) {
+      discardNew(ledger, next);
+      setScrollRequest((n) => n + 1);
     }
-  }, [autoEditTransactionId, editingState, ledger.transactions, onAutoEditProcessed]);
-
-  React.useEffect(() => {
-    if (autoEditTransferId && !editingState) {
-      const transfer = ledger.transfers.find((t) => t.id === autoEditTransferId);
-      if (transfer) {
-        setEditingState({
-          type: "transfer",
-          original: transfer,
-          draft: transfer.clone(),
-          isNew: true, // Mark as new so we can delete on cancel
-        });
-        onAutoEditProcessed?.();
-      }
-    }
-  }, [autoEditTransferId, editingState, ledger.transfers, onAutoEditProcessed]);
+  }, [autoEditTransactionId, autoEditTransferId]);
 
   const handleToggleExpand = useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -190,7 +198,14 @@ export const TransactionsTable = observer(function TransactionsTable({
     });
   }, []);
 
-  const filterSpec = useMemo(() => transactionFilters(currentAccount), [currentAccount]);
+  // The row being edited stays visible, whatever the filters
+  const filterSpec = useMemo(() => {
+    const spec = transactionFilters(currentAccount);
+    return {
+      ...spec,
+      alwaysInclude: (row: TableRow) => row === editingOriginal || !!spec.alwaysInclude?.(row),
+    };
+  }, [currentAccount, editingOriginal]);
 
   // A MobX computed keeps the sorted, filtered list cached until an observable it read changes,
   // so edits (date, cleared status, ...) re-sort and re-filter without extra dependency tracking.
@@ -325,7 +340,7 @@ export const TransactionsTable = observer(function TransactionsTable({
                 key={row.id}
                 onSave={() => {
                   // Copy draft back to original
-                  rowData.copyFrom(draft);
+                  saveDraft(ledger, rowData, draft);
                   // Update payee -> budget mapping
                   ledger.updatePayeeBudget(rowData);
                   const wasNew = editingState.isNew;
@@ -346,7 +361,7 @@ export const TransactionsTable = observer(function TransactionsTable({
                 }}
                 onConvertToTransfer={(accountId) => {
                   // Copy draft to original first, then convert
-                  rowData.copyFrom(draft);
+                  saveDraft(ledger, rowData, draft);
                   setEditingState(null);
                   onConvertTransactionToTransfer?.(rowData, accountId);
                 }}
@@ -359,7 +374,7 @@ export const TransactionsTable = observer(function TransactionsTable({
                 key={row.id}
                 onSave={() => {
                   // Copy draft back to original
-                  rowData.copyFrom(draft);
+                  saveDraft(ledger, rowData, draft);
                   // Update payee -> budget mapping
                   ledger.updatePayeeBudget(rowData);
                   const wasNew = editingState.isNew;
@@ -380,7 +395,7 @@ export const TransactionsTable = observer(function TransactionsTable({
                 }}
                 onConvertToTransfer={(accountId) => {
                   // Copy draft to original first, then convert
-                  rowData.copyFrom(draft);
+                  saveDraft(ledger, rowData, draft);
                   setEditingState(null);
                   onConvertTransactionToTransfer?.(rowData, accountId);
                 }}
@@ -417,7 +432,7 @@ export const TransactionsTable = observer(function TransactionsTable({
               key={row.id}
               onSave={() => {
                 // Copy draft back to original
-                rowData.copyFrom(draft);
+                saveDraft(ledger, rowData, draft);
                 const wasNew = editingState.isNew;
                 const savedDate = draft.date;
                 setEditingState(null);
@@ -436,7 +451,7 @@ export const TransactionsTable = observer(function TransactionsTable({
               }}
               onConvertToTransaction={() => {
                 // Copy draft to original first, then convert
-                rowData.copyFrom(draft);
+                saveDraft(ledger, rowData, draft);
                 setEditingState(null);
                 onConvertTransferToTransaction?.(rowData);
               }}
@@ -479,6 +494,13 @@ export const TransactionsTable = observer(function TransactionsTable({
       startEditing,
     ]
   );
+
+  // Bring the row being edited into view, e.g. a new one sorted off-screen
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when editing moves or on request
+  React.useEffect(() => {
+    const index = rows.findIndex((row) => row.original === editingOriginal);
+    if (index !== -1) virtualizer.scrollToIndex(index, { align: "auto" });
+  }, [editingOriginal, scrollRequest]);
 
   const virtualItems = virtualizer.getVirtualItems();
   const lastVirtualItem = virtualItems[virtualItems.length - 1];

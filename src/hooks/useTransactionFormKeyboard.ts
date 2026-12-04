@@ -57,6 +57,8 @@ export function useTransactionFormKeyboard(
         e.preventDefault();
         handleCancel();
       } else if (e.key === "Enter") {
+        // Enter on a button presses it (e.g. Cancel), it doesn't save
+        if ((e.target as HTMLElement).closest("button")) return;
         e.preventDefault();
         handleSave();
       }
