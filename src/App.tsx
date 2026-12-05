@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router";
 import { CommandHost } from "@/app/CommandHost";
 import { CommandRegistry } from "@/app/commands";
+import { ErrorBoundary } from "@/app/ErrorBoundary";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useRecurringTransactions } from "@/hooks/useRecurringTransactions";
 import { Ledger } from "@/models/Ledger";
@@ -32,16 +33,18 @@ function AppContent() {
     <TooltipProvider>
       <HashRouter>
         <CommandRegistry>
-          <Routes>
-            <Route path="/" element={<OpenPage />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/budget" element={<BudgetPage />} />
-            <Route path="/recurring" element={<RecurringTransactionsPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/ledger" element={<LedgerPage />} />
-            <Route path="/ledger/:accountName" element={<AccountPage />} />
-            <Route path="/payees" element={<PayeesPage />} />
-          </Routes>
+          <ErrorBoundary>
+            <Routes>
+              <Route path="/" element={<OpenPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/budget" element={<BudgetPage />} />
+              <Route path="/recurring" element={<RecurringTransactionsPage />} />
+              <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/ledger" element={<LedgerPage />} />
+              <Route path="/ledger/:accountName" element={<AccountPage />} />
+              <Route path="/payees" element={<PayeesPage />} />
+            </Routes>
+          </ErrorBoundary>
           <CommandHost />
         </CommandRegistry>
       </HashRouter>
@@ -83,6 +86,7 @@ export default function App() {
         if (debounceTimeout) clearTimeout(debounceTimeout);
 
         debounceTimeout = window.setTimeout(() => {
+          debounceTimeout = null;
           if (!ledger.isDirty) {
             ledger.markDirty();
           }
@@ -95,6 +99,12 @@ export default function App() {
         }, 500);
       }
     );
+
+    // Warn before leaving with unsaved changes, including ones still being debounced
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (ledger.isDirty || debounceTimeout) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
 
     // Set up 60-second interval for auto-save
     autoSaveIntervalRef.current = window.setInterval(() => {
@@ -110,6 +120,7 @@ export default function App() {
 
     return () => {
       dispose();
+      window.removeEventListener("beforeunload", onBeforeUnload);
       if (debounceTimeout) clearTimeout(debounceTimeout);
       if (autoSaveIntervalRef.current) clearInterval(autoSaveIntervalRef.current);
     };
