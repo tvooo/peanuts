@@ -1,11 +1,11 @@
 import { observer } from "mobx-react-lite";
-import { TopNav } from "./components/TopNav";
+import { Sidebar } from "./components/Sidebar";
 
 export const PageLayout = observer(({ children }: { children: React.ReactNode }) => {
   return (
-    <main className="flex h-screen grow flex-col">
-      <TopNav />
-      <div className="flex grow shrink flex-col overflow-auto">{children}</div>
-    </main>
+    <div className="flex h-screen">
+      <Sidebar />
+      <main className="flex min-w-0 grow flex-col overflow-auto">{children}</main>
+    </div>
   );
 });

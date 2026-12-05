@@ -92,6 +92,11 @@ export class Transaction extends Model {
     return this.postings.some((p) => !p.budget);
   }
 
+  /** Missing a payee or a category: highlighted, and found by the "Incomplete" filter */
+  get isIncomplete(): boolean {
+    return !this.payee || this.hasMissingCategory;
+  }
+
   /** Adds a posting to a draft; `copyFrom` adds it to the ledger when the draft is saved */
   @action
   addPosting() {

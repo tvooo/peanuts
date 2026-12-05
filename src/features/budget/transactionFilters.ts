@@ -8,6 +8,10 @@ import { statusInAccount } from "./entryActions";
 
 export type AccountRow = Transaction | Transfer | BalanceAssertion;
 
+function amountIn(row: Transaction | Transfer, account: Account) {
+  return row instanceof Transaction ? row.amount : row.signedAmountFor(account);
+}
+
 export function transactionFilters(account: Account): FilterSpec<AccountRow> {
   return {
     alwaysInclude: (row) => row instanceof BalanceAssertion,
@@ -36,6 +40,21 @@ export function transactionFilters(account: Account): FilterSpec<AccountRow> {
         label: "Uncleared",
         matches: (row) =>
           !(row instanceof BalanceAssertion) && statusInAccount(row, account) === "open",
+      },
+      {
+        id: "incomplete",
+        label: "Incomplete",
+        matches: (row) => row instanceof Transaction && row.isIncomplete,
+      },
+      {
+        id: "inflow",
+        label: "Inflow",
+        matches: (row) => !(row instanceof BalanceAssertion) && amountIn(row, account) > 0,
+      },
+      {
+        id: "outflow",
+        label: "Outflow",
+        matches: (row) => !(row instanceof BalanceAssertion) && amountIn(row, account) < 0,
       },
     ],
   };
