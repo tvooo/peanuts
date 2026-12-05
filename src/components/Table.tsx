@@ -16,6 +16,8 @@ export const rowStyles = {
   formRow: "bg-amber-50/50 border-t-2 border-b-2 border-amber-200",
   futureRow: "bg-stone-50 text-stone-400",
   missingCategory: "bg-amber-50",
+  selectedRow: "bg-sky-50",
+  focusedRow: "outline outline-2 -outline-offset-2 outline-sky-500",
 };
 
 /**

@@ -2,6 +2,8 @@ import { get, set } from "idb-keyval";
 import { reaction } from "mobx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router";
+import { CommandHost } from "@/app/CommandHost";
+import { CommandRegistry } from "@/app/commands";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useRecurringTransactions } from "@/hooks/useRecurringTransactions";
 import { Ledger } from "@/models/Ledger";
@@ -29,16 +31,19 @@ function AppContent() {
   return (
     <TooltipProvider>
       <HashRouter>
-        <Routes>
-          <Route path="/" element={<OpenPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/budget" element={<BudgetPage />} />
-          <Route path="/recurring" element={<RecurringTransactionsPage />} />
-          <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/ledger" element={<LedgerPage />} />
-          <Route path="/ledger/:accountName" element={<AccountPage />} />
-          <Route path="/payees" element={<PayeesPage />} />
-        </Routes>
+        <CommandRegistry>
+          <Routes>
+            <Route path="/" element={<OpenPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/budget" element={<BudgetPage />} />
+            <Route path="/recurring" element={<RecurringTransactionsPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/ledger" element={<LedgerPage />} />
+            <Route path="/ledger/:accountName" element={<AccountPage />} />
+            <Route path="/payees" element={<PayeesPage />} />
+          </Routes>
+          <CommandHost />
+        </CommandRegistry>
       </HashRouter>
     </TooltipProvider>
   );

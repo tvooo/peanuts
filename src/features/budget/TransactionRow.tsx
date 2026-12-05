@@ -18,7 +18,8 @@ import type { Transaction } from "@/models/Transaction";
 interface TransactionRowProps {
   transaction: Transaction;
   onClick?: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
+  /** The keyboard cursor is on this row */
+  isFocused?: boolean;
   selectedIds?: Set<string>;
   onToggleSelection?: (id: string) => void;
   isExpanded?: boolean;
@@ -28,7 +29,7 @@ interface TransactionRowProps {
 export const TransactionRow = observer(function TransactionRow({
   transaction,
   onClick,
-  onContextMenu,
+  isFocused,
   selectedIds,
   onToggleSelection,
   isExpanded,
@@ -37,13 +38,15 @@ export const TransactionRow = observer(function TransactionRow({
   const rowClasses = twJoin(
     rowStyles.displayRow,
     transaction.isFuture && rowStyles.futureRow,
-    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory
+    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory,
+    selectedIds?.has(transaction.id) && rowStyles.selectedRow,
+    isFocused && rowStyles.focusedRow
   );
 
   // Single posting - render as before
   if (!transaction.isSplit) {
     return (
-      <tr className={rowClasses} onContextMenu={onContextMenu}>
+      <tr className={rowClasses} data-entry-id={transaction.id}>
         <SelectionCheckboxCell
           id={transaction.id}
           selectedIds={selectedIds}
@@ -90,7 +93,7 @@ export const TransactionRow = observer(function TransactionRow({
     };
 
     return (
-      <tr className={rowClasses} onContextMenu={onContextMenu}>
+      <tr className={rowClasses} data-entry-id={transaction.id}>
         <SelectionCheckboxCell
           id={transaction.id}
           selectedIds={selectedIds}
@@ -132,13 +135,15 @@ export const TransactionRow = observer(function TransactionRow({
   const expandedRowClasses = twJoin(
     "hover:bg-stone-100",
     transaction.isFuture && rowStyles.futureRow,
-    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory
+    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory,
+    selectedIds?.has(transaction.id) && rowStyles.selectedRow,
+    isFocused && rowStyles.focusedRow
   );
 
   return (
     <>
       {/* Main header row */}
-      <tr className={expandedRowClasses} onContextMenu={onContextMenu}>
+      <tr className={expandedRowClasses} data-entry-id={transaction.id}>
         <SelectionCheckboxCell
           id={transaction.id}
           selectedIds={selectedIds}
@@ -189,7 +194,7 @@ export const TransactionRow = observer(function TransactionRow({
         );
 
         return (
-          <tr key={posting.id} className={subRowClasses}>
+          <tr key={posting.id} className={subRowClasses} data-entry-id={transaction.id}>
             <td className="p-1 pl-8" onClick={onClick} />
             <td className="py-1 px-3 pr-2" onClick={onClick} />
             <td className="py-1 px-3 pr-2 pl-8" onClick={onClick}>

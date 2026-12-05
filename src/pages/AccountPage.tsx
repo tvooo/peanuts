@@ -4,9 +4,12 @@ import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { notify } from "@/app/toast";
 import { Currency } from "@/components/Currency";
 import { FilterBar } from "@/components/FilterBar";
 import { Button } from "@/components/ui/button";
+import { toggleArchived } from "@/features/budget/accountCommands";
+import { deleteEntries, describeEntries, type Entry } from "@/features/budget/entryActions";
 import { TransactionsTable } from "@/features/budget/TransactionsTable";
 import { transactionFilters } from "@/features/budget/transactionFilters";
 import { ImportStatementModal } from "@/features/import/ImportStatementModal";
@@ -43,7 +46,7 @@ export const AccountPage = observer(function AccountPage() {
     } catch (e) {
       const message =
         e instanceof StatementParseError ? e.message : "Could not read the statement file.";
-      window.alert(`Import failed: ${message}`);
+      notify(`Import failed: ${message}`);
     }
   }, []);
 
@@ -111,57 +114,33 @@ export const AccountPage = observer(function AccountPage() {
   }
 
   // Selection only ever applies to rows the filters show
-  const visibleIds = new Set(
-    applyFilters(
-      ledger.transactionsAndBalancesForAccount(currentAccount),
-      transactionFilters(currentAccount),
-      filters
-    )
-      .filter((item) => item instanceof Transaction || item instanceof Transfer)
-      .map((item) => item.id)
-  );
-  const visibleSelectedIds = [...selectedIds].filter((id) => visibleIds.has(id));
+  const visibleEntries = applyFilters(
+    ledger.transactionsAndBalancesForAccount(currentAccount),
+    transactionFilters(currentAccount),
+    filters
+  ).filter((item): item is Entry => item instanceof Transaction || item instanceof Transfer);
+  const visibleSelected = visibleEntries.filter((entry) => selectedIds.has(entry.id));
 
   const handleSelectAll = () => {
-    setSelectedIds(visibleSelectedIds.length === visibleIds.size ? new Set() : visibleIds);
+    setSelectedIds(
+      visibleSelected.length === visibleEntries.length
+        ? new Set()
+        : new Set(visibleEntries.map((entry) => entry.id))
+    );
   };
 
-  const handleDelete = () => {
-    if (!ledger || visibleSelectedIds.length === 0) return;
-
-    runInAction(() => {
-      visibleSelectedIds.forEach((id) => {
-        // Check if it's a transaction
-        const transaction = ledger.transactions.find((t) => t.id === id);
-        if (transaction) {
-          ledger.deleteTransaction(transaction);
-          return;
-        }
-
-        // Check if it's a transfer
-        const transfer = ledger.transfers.find((t) => t.id === id);
-        if (transfer) {
-          ledger.deleteTransfer(transfer);
-        }
-      });
-
-      // Clear selection after deletion
-      setSelectedIds(new Set());
-    });
+  const removeEntries = (entries: Entry[]) => {
+    const undo = deleteEntries(ledger, entries);
+    setSelectedIds((prev) => new Set([...prev].filter((id) => !entries.some((e) => e.id === id))));
+    notify(`Deleted ${describeEntries(entries)}`, undo);
   };
 
   const handleConvertTransactionToTransfer = (
     transaction: Transaction,
     targetAccountId: string
   ) => {
-    // Check if transaction has multiple postings
-    if (transaction.isSplit) {
-      const confirmed = window.confirm(
-        "This split transaction has multiple budget categories. Converting to transfer will lose this split information. Continue?"
-      );
-      if (!confirmed) return;
-    }
-
+    const wasSplit = transaction.isSplit;
+    let undo: (() => void) | undefined;
     runInAction(() => {
       // Get the posting and target account
       const posting = transaction.postings[0];
@@ -201,8 +180,15 @@ export const AccountPage = observer(function AccountPage() {
       ledger.transfers.push(transfer);
 
       // Remove the transaction and its postings
-      ledger.deleteTransaction(transaction);
+      const restore = deleteEntries(ledger, [transaction]);
+      undo = () => {
+        deleteEntries(ledger, [transfer]);
+        restore();
+      };
     });
+    // A transfer has one category at most: say so when a split's categories are dropped
+    if (wasSplit && undo)
+      notify("Converted split to a transfer; its categories were dropped", undo);
   };
 
   const handleConvertTransferToTransaction = (transfer: Transfer) => {
@@ -320,9 +306,7 @@ export const AccountPage = observer(function AccountPage() {
             <Button
               variant={currentAccount.archived ? "default" : "outline"}
               size="sm"
-              onClick={() => {
-                currentAccount.archived = !currentAccount.archived;
-              }}
+              onClick={() => toggleArchived(ledger, currentAccount)}
             >
               <Archive size={16} />
               {currentAccount.archived ? "Unarchive" : "Archive"}
@@ -338,8 +322,8 @@ export const AccountPage = observer(function AccountPage() {
             </Button>
             <Button
               variant="destructive"
-              disabled={visibleSelectedIds.length === 0}
-              onClick={handleDelete}
+              disabled={visibleSelected.length === 0}
+              onClick={() => removeEntries(visibleSelected)}
             >
               Delete
             </Button>
@@ -382,15 +366,11 @@ export const AccountPage = observer(function AccountPage() {
               onConvertTransferToTransaction={handleConvertTransferToTransaction}
               autoEditTransactionId={autoEditTransactionId}
               onAutoEditProcessed={() => setAutoEditTransactionId(null)}
-              onDeleteItem={(item) => {
-                runInAction(() => {
-                  if (item instanceof Transaction) {
-                    ledger.deleteTransaction(item);
-                  } else if (item instanceof Transfer) {
-                    ledger.deleteTransfer(item);
-                  }
-                });
-              }}
+              onSelectionChange={setSelectedIds}
+              onSelectAll={handleSelectAll}
+              onDelete={removeEntries}
+              onNewTransaction={handleCreateNewTransaction}
+              onImportStatement={() => fileInputRef.current?.click()}
               onRequestNewTransaction={createNewTransaction}
               filters={filters}
             />

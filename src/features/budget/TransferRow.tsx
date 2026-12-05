@@ -3,7 +3,6 @@
 
 import { AlertTriangle, ArrowLeftRight } from "lucide-react";
 import { observer } from "mobx-react-lite";
-import type * as React from "react";
 import { twJoin } from "tailwind-merge";
 import {
   OutInAmountCells,
@@ -35,7 +34,8 @@ function TransferBudgetCell({ transfer }: { transfer: Transfer }) {
 interface TransferRowProps {
   transfer: Transfer;
   onClick?: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
+  /** The keyboard cursor is on this row */
+  isFocused?: boolean;
   isInbound: boolean;
   selectedIds?: Set<string>;
   onToggleSelection?: (id: string) => void;
@@ -45,16 +45,21 @@ export const TransferRow = observer(function TransferRow({
   transfer,
   isInbound,
   onClick,
-  onContextMenu,
+  isFocused,
   selectedIds,
   onToggleSelection,
 }: TransferRowProps) {
-  const rowClasses = twJoin(rowStyles.displayRow, transfer.isFuture && rowStyles.futureRow);
+  const rowClasses = twJoin(
+    rowStyles.displayRow,
+    transfer.isFuture && rowStyles.futureRow,
+    selectedIds?.has(transfer.id) && rowStyles.selectedRow,
+    isFocused && rowStyles.focusedRow
+  );
   // Show the other side of the transfer, relative to the account being viewed
   const otherAccount = isInbound ? transfer.fromAccount : transfer.toAccount;
 
   return (
-    <tr className={rowClasses} onClick={onClick} onContextMenu={onContextMenu}>
+    <tr className={rowClasses} onClick={onClick} data-entry-id={transfer.id}>
       <SelectionCheckboxCell
         id={transfer.id}
         selectedIds={selectedIds}
@@ -73,11 +78,7 @@ export const TransferRow = observer(function TransferRow({
         <TransferBudgetCell transfer={transfer} />
       </td>
       <td className={twJoin(rowStyles.cellBase, "truncate")}>{transfer.note}</td>
-      <OutInAmountCells
-        amount={(isInbound ? 1 : -1) * transfer.amount}
-        highlightPositiveAmount
-        onClick={onClick}
-      />
+      <OutInAmountCells amount={(isInbound ? 1 : -1) * transfer.amount} highlightPositiveAmount />
       <StatusToggleCell
         status={isInbound ? transfer.toStatus : transfer.fromStatus}
         onToggle={() => {

@@ -8,11 +8,12 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { startOfDay } from "date-fns";
 import { sortBy } from "lodash";
-import { CalendarPlus, CheckCheck, CheckCircle, Trash2 } from "lucide-react";
+import { CheckCheck } from "lucide-react";
 import { computed, runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import * as React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { type Command, GROUPS, useCommands } from "@/app/commands";
 import { HeaderCell } from "@/components/Table";
 import {
   ContextMenu,
@@ -22,13 +23,17 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { applyFilters, emptyFilterState, type FilterState } from "@/lib/filters";
+import { keyLabel } from "@/lib/keys";
+import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { BalanceAssertion } from "@/models/BalanceAssertion";
 import type { Ledger } from "@/models/Ledger";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
 import { Transaction } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
+import { accountCommands } from "./accountCommands";
 import { BalanceAssertionRow } from "./BalanceAssertionRow";
+import type { Entry } from "./entryActions";
 import { addNewEntries } from "./newEntries";
 import { RecurringTemplateModal } from "./RecurringTemplateModal";
 import { SplitTransactionFormRow } from "./SplitTransactionFormRow";
@@ -45,8 +50,13 @@ const SPLIT_FORM_ROW_HEIGHT = 120; // Height of split transaction form
 interface TransactionsTableProps {
   ledger: Ledger;
   currentAccount: Account;
-  selectedIds?: Set<string>;
+  selectedIds: Set<string>;
   onToggleSelection?: (id: string) => void;
+  onSelectionChange: (ids: Set<string>) => void;
+  /** Selects every row the filters show */
+  onSelectAll: () => void;
+  onNewTransaction: () => void;
+  onImportStatement: () => void;
   onConvertTransactionToTransfer?: (transaction: Transaction, accountId: string) => void;
   onConvertTransferToTransaction?: (transfer: Transfer) => void;
   /** ID of transaction to automatically enter edit mode for (e.g., newly created) */
@@ -57,8 +67,7 @@ interface TransactionsTableProps {
   onAutoEditProcessed?: () => void;
   /** Called after saving a new transaction to enable rapid entry. Receives the date from the saved item. */
   onRequestNewTransaction?: (lastDate: Date) => void;
-  /** Called to delete a single item via context menu */
-  onDeleteItem?: (item: Transaction | Transfer) => void;
+  onDelete: (entries: Entry[]) => void;
   /** Filters applied to the rows; see `transactionFilters` for what is supported */
   filters?: FilterState;
 }
@@ -124,7 +133,11 @@ export const TransactionsTable = observer(function TransactionsTable({
   autoEditTransactionId,
   autoEditTransferId,
   onAutoEditProcessed,
-  onDeleteItem,
+  onDelete,
+  onSelectionChange,
+  onSelectAll,
+  onNewTransaction,
+  onImportStatement,
   onRequestNewTransaction,
   filters = emptyFilterState,
 }: TransactionsTableProps) {
@@ -157,12 +170,22 @@ export const TransactionsTable = observer(function TransactionsTable({
   // Bumped to bring the row being edited into view again
   const [scrollRequest, setScrollRequest] = useState(0);
 
-  // Context menu state
-  const [contextTarget, setContextTarget] = useState<{
-    item: Transaction | Transfer;
-    isInbound?: boolean;
-  } | null>(null);
-  const contextTargetRef = useRef<typeof contextTarget>(null);
+  // The keyboard cursor, and what the open context menu acts on
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [menuTargets, setMenuTargets] = useState<Entry[]>([]);
+
+  // Opens a row for editing; while another row has changes, shows that one instead
+  const edit = useCallback(
+    (entry: Entry) => {
+      setFocusedId(entry.id);
+      const next: EditingState =
+        entry instanceof Transaction
+          ? { type: "transaction", original: entry, draft: entry.clone() }
+          : { type: "transfer", original: entry, draft: entry.clone() };
+      if (!startEditing(next)) setScrollRequest((n) => n + 1);
+    },
+    [startEditing]
+  );
 
   // Recurring template modal state
   const [recurringTemplate, setRecurringTemplate] = useState<RecurringTemplate | null>(null);
@@ -407,14 +430,8 @@ export const TransactionsTable = observer(function TransactionsTable({
           <TransactionRow
             transaction={rowData}
             key={row.id}
-            onContextMenu={(_e) => {
-              const target = { item: rowData };
-              contextTargetRef.current = target;
-              setContextTarget(target);
-            }}
-            onClick={() =>
-              startEditing({ type: "transaction", original: rowData, draft: rowData.clone() })
-            }
+            isFocused={focusedId === rowData.id}
+            onClick={() => edit(rowData)}
             selectedIds={selectedIds}
             onToggleSelection={onToggleSelection}
             isExpanded={expandedIds.has(rowData.id)}
@@ -464,14 +481,8 @@ export const TransactionsTable = observer(function TransactionsTable({
             transfer={rowData}
             isInbound={isInbound}
             key={row.id}
-            onContextMenu={(_e) => {
-              const target = { item: rowData, isInbound };
-              contextTargetRef.current = target;
-              setContextTarget(target);
-            }}
-            onClick={() =>
-              startEditing({ type: "transfer", original: rowData, draft: rowData.clone() })
-            }
+            isFocused={focusedId === rowData.id}
+            onClick={() => edit(rowData)}
             selectedIds={selectedIds}
             onToggleSelection={onToggleSelection}
           />
@@ -491,7 +502,8 @@ export const TransactionsTable = observer(function TransactionsTable({
       onConvertTransferToTransaction,
       onRequestNewTransaction,
       handleToggleExpand,
-      startEditing,
+      focusedId,
+      edit,
     ]
   );
 
@@ -505,31 +517,7 @@ export const TransactionsTable = observer(function TransactionsTable({
   const virtualItems = virtualizer.getVirtualItems();
   const lastVirtualItem = virtualItems[virtualItems.length - 1];
 
-  const handleToggleCleared = useCallback(() => {
-    const target = contextTargetRef.current;
-    if (!target) return;
-    if (target.item instanceof Transaction) {
-      target.item.toggleStatus();
-    } else if (target.item instanceof Transfer) {
-      if (target.isInbound) {
-        target.item.toggleToStatus();
-      } else {
-        target.item.toggleFromStatus();
-      }
-    }
-  }, []);
-
-  const handleContextDelete = useCallback(() => {
-    const target = contextTargetRef.current;
-    if (!target) return;
-    onDeleteItem?.(target.item);
-  }, [onDeleteItem]);
-
-  const handleCreateRecurringTemplate = useCallback(() => {
-    const target = contextTargetRef.current;
-    if (!target || !(target.item instanceof Transaction)) return;
-    const txn = target.item;
-
+  const createRecurringTemplate = (txn: Transaction) => {
     const template = new RecurringTemplate({ ledger, id: null });
     template.account = txn.account;
     template.payee = txn.payee;
@@ -544,16 +532,118 @@ export const TransactionsTable = observer(function TransactionsTable({
     // lastGeneratedDate stays null; the next occurrence is generated going forward.
 
     setRecurringTemplate(template);
-  }, [ledger]);
+  };
+
+  // Commands: for the selection or, without one, the focused row
+  const entries = rows
+    .map((row) => row.original)
+    .filter((r): r is Entry => r instanceof Transaction || r instanceof Transfer);
+  const selectedEntries = entries.filter((entry) => selectedIds.has(entry.id));
+  const focused = entries.find((entry) => entry.id === focusedId) ?? null;
+
+  const moveFocus = (delta: number, extend: boolean) => {
+    if (entries.length === 0) return;
+    const index = focused ? entries.indexOf(focused) : -1;
+    const next =
+      index === -1
+        ? entries[delta > 0 ? 0 : entries.length - 1]!
+        : entries[Math.min(Math.max(index + delta, 0), entries.length - 1)]!;
+    setFocusedId(next.id);
+    if (extend)
+      onSelectionChange(new Set([...selectedIds, ...(focused ? [focused.id] : []), next.id]));
+    virtualizer.scrollToIndex(
+      rows.findIndex((row) => row.original === next),
+      { align: "auto" }
+    );
+  };
+
+  const commandsFor = (targets: Entry[]): Command[] =>
+    accountCommands({
+      ledger,
+      account: currentAccount,
+      targets,
+      editing: !!editingState,
+      hasSelection: selectedEntries.length > 0,
+      edit,
+      remove: onDelete,
+      createRecurring: createRecurringTemplate,
+      newTransaction: onNewTransaction,
+      importStatement: onImportStatement,
+      selectAll: onSelectAll,
+      clearSelection: () => onSelectionChange(new Set()),
+    });
+
+  const navigation: Command[] = editingState
+    ? []
+    : [
+        { id: "next", label: "Next row", keys: ["arrowdown", "j"], run: () => moveFocus(1, false) },
+        {
+          id: "previous",
+          label: "Previous row",
+          keys: ["arrowup", "k"],
+          run: () => moveFocus(-1, false),
+        },
+        {
+          id: "extend-down",
+          label: "Extend selection down",
+          keys: ["shift+arrowdown", "shift+j"],
+          run: () => moveFocus(1, true),
+        },
+        {
+          id: "extend-up",
+          label: "Extend selection up",
+          keys: ["shift+arrowup", "shift+k"],
+          run: () => moveFocus(-1, true),
+        },
+        ...(focused
+          ? [
+              {
+                id: "toggle-selection",
+                label: "Toggle selection",
+                keys: ["x", " "],
+                run: () => onToggleSelection?.(focused.id),
+              },
+            ]
+          : []),
+        ...(focused && selectedEntries.length === 0
+          ? [
+              {
+                id: "clear-focus",
+                label: "Clear focus",
+                keys: ["escape"],
+                run: () => setFocusedId(null),
+              },
+            ]
+          : []),
+      ].map((command) => ({ ...command, group: "select" as const, hidden: true }));
+
+  useCommands([
+    ...commandsFor(selectedEntries.length > 0 ? selectedEntries : focused ? [focused] : []),
+    ...navigation,
+  ]);
+
+  // Right-clicking a selected row acts on the selection, another row on just that one,
+  // empty space on the selection (or nothing)
+  const handleContextMenu = (e: React.MouseEvent) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-entry-id]")?.dataset.entryId;
+    const entry = entries.find((x) => x.id === id);
+    if (entry) setFocusedId(entry.id);
+    setMenuTargets(entry && !selectedIds.has(entry.id) ? [entry] : selectedEntries);
+  };
+  const menuGroups = GROUPS.map((group) =>
+    commandsFor(menuTargets).filter((c) => c.group === group && !c.hidden)
+  ).filter((group) => group.length > 0);
 
   return (
     <>
       <ContextMenu>
         <ContextMenuTrigger asChild>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: picks the context menu's targets; the menu's commands are on the keyboard and in the palette too */}
           <div
             ref={scrollContainerRef}
             className="h-full overflow-auto bg-card"
             style={{ contain: "strict" }}
+            onContextMenu={handleContextMenu}
           >
             <table className="w-full table-fixed">
               {/* Column widths: checkbox, date, payee (flex), budget, note (flex), out, in, status */}
@@ -591,10 +681,7 @@ export const TransactionsTable = observer(function TransactionsTable({
               <tbody>
                 {/* Top spacer row */}
                 {virtualItems[0]?.start > 0 && (
-                  <tr
-                    style={{ height: virtualItems[0].start }}
-                    onContextMenu={(e) => e.stopPropagation()}
-                  >
+                  <tr style={{ height: virtualItems[0].start }}>
                     <td colSpan={8} />
                   </tr>
                 )}
@@ -607,10 +694,7 @@ export const TransactionsTable = observer(function TransactionsTable({
 
                 {/* Bottom spacer row */}
                 {lastVirtualItem && virtualizer.getTotalSize() - lastVirtualItem.end > 0 && (
-                  <tr
-                    style={{ height: virtualizer.getTotalSize() - lastVirtualItem.end }}
-                    onContextMenu={(e) => e.stopPropagation()}
-                  >
+                  <tr style={{ height: virtualizer.getTotalSize() - lastVirtualItem.end }}>
                     <td colSpan={8} />
                   </tr>
                 )}
@@ -618,25 +702,28 @@ export const TransactionsTable = observer(function TransactionsTable({
             </table>
           </div>
         </ContextMenuTrigger>
-        {contextTarget && (
-          <ContextMenuContent>
-            <ContextMenuItem onClick={handleToggleCleared}>
-              <CheckCircle />
-              Toggle cleared
-            </ContextMenuItem>
-            <ContextMenuItem onClick={handleContextDelete}>
-              <Trash2 />
-              Delete
-            </ContextMenuItem>
-            {contextTarget.item instanceof Transaction && (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem onClick={handleCreateRecurringTemplate}>
-                  <CalendarPlus />
-                  Create recurring template
-                </ContextMenuItem>
-              </>
-            )}
+        {menuGroups.length > 0 && (
+          <ContextMenuContent className="min-w-56">
+            {menuGroups.map((group, i) => (
+              <React.Fragment key={group[0]!.id}>
+                {i > 0 && <ContextMenuSeparator />}
+                {group.map((command) => (
+                  <ContextMenuItem
+                    key={command.id}
+                    className={cn(command.destructive && "text-destructive focus:text-destructive")}
+                    onSelect={command.run}
+                  >
+                    {command.icon && <command.icon />}
+                    <span className="flex-1 pr-6">{command.label}</span>
+                    {command.keys?.[0] && (
+                      <span className="text-muted-foreground text-xs">
+                        {keyLabel(command.keys[0])}
+                      </span>
+                    )}
+                  </ContextMenuItem>
+                ))}
+              </React.Fragment>
+            ))}
           </ContextMenuContent>
         )}
       </ContextMenu>
