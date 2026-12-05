@@ -2,7 +2,7 @@ import { Landmark, Save, Undo2, X } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { navItems } from "@/components/TopNav";
+import { navItems } from "@/components/Sidebar";
 import {
   CommandEmpty,
   CommandGroup,
