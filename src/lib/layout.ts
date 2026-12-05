@@ -1,10 +1,9 @@
 /**
  * Shared content widths. Backgrounds, borders and dividers span the full
- * viewport; only the content inside them is constrained, so the nav bar lines
- * up with the page content below it.
+ * width; only the content inside them is constrained.
  *
- * `containerClass` is the wide track used by the table-heavy pages (and the nav
- * bar); `narrowContainerClass` is for reading-oriented pages like the dashboard
+ * `containerClass` is the wide track used by the table-heavy pages;
+ * `narrowContainerClass` is for reading-oriented pages like the dashboard
  * and reports, which look better without the extra width.
  */
 export const containerClass = "mx-auto w-full max-w-7xl px-6";

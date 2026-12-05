@@ -38,7 +38,7 @@ export const TransactionRow = observer(function TransactionRow({
   const rowClasses = twJoin(
     rowStyles.displayRow,
     transaction.isFuture && rowStyles.futureRow,
-    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory,
+    transaction.isIncomplete && rowStyles.missingCategory,
     selectedIds?.has(transaction.id) && rowStyles.selectedRow,
     isFocused && rowStyles.focusedRow
   );
@@ -135,7 +135,7 @@ export const TransactionRow = observer(function TransactionRow({
   const expandedRowClasses = twJoin(
     "hover:bg-stone-100",
     transaction.isFuture && rowStyles.futureRow,
-    (transaction.hasMissingCategory || !transaction.payee) && rowStyles.missingCategory,
+    transaction.isIncomplete && rowStyles.missingCategory,
     selectedIds?.has(transaction.id) && rowStyles.selectedRow,
     isFocused && rowStyles.focusedRow
   );

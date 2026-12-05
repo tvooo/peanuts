@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyFilters, setToggle } from "@/lib/filters";
 import { Account } from "@/models/Account";
 import { BalanceAssertion } from "@/models/BalanceAssertion";
+import { Budget } from "@/models/Budget";
 import { Ledger } from "@/models/Ledger";
 import { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
@@ -70,5 +71,23 @@ describe("transactionFilters", () => {
       transfer,
       assertion,
     ]);
+  });
+
+  it("filters incomplete transactions and inflows/outflows", () => {
+    const { checking, savings, cleared, open, transfer, assertion } = setup();
+    const budget = new Budget({ ledger: checking.ledger!, id: null });
+    cleared.postings[0]!.budget = budget;
+    const rows = [cleared, open, transfer, assertion];
+    const only = (id: string, account = checking) =>
+      applyFilters(
+        rows,
+        transactionFilters(account),
+        setToggle({ query: "", enabledToggles: new Set() }, id, true)
+      );
+
+    expect(only("incomplete")).toEqual([open, assertion]);
+    expect(only("outflow")).toEqual([cleared, transfer, assertion]);
+    expect(only("inflow")).toEqual([assertion]);
+    expect(only("inflow", savings)).toEqual([transfer, assertion]);
   });
 });
