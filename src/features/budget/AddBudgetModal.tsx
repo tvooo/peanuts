@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Budget, BudgetCategory } from "@/models/Budget";
 import { useLedger } from "@/utils/useLedger";
 
@@ -49,7 +50,8 @@ export const AddBudgetModal = observer(function AddBudgetModal() {
               <label htmlFor="username" className="text-right">
                 Group
               </label>
-              <select
+              <NativeSelect
+                className="col-span-3"
                 value={group?.id ?? ""}
                 onChange={(e) => {
                   if (e.target.value === "") {
@@ -68,7 +70,7 @@ export const AddBudgetModal = observer(function AddBudgetModal() {
                     {budgetCategory.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
           </div>
 

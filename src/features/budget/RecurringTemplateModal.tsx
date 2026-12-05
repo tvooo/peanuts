@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { Budget } from "@/models/Budget";
@@ -358,13 +359,9 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                 <label className="text-right text-sm" htmlFor="account">
                   Account
                 </label>
-                <select
+                <NativeSelect
                   id="account"
-                  className={cn(
-                    "col-span-3 h-9 rounded-md border border-input bg-white px-3 py-1",
-                    "text-sm shadow-sm transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  )}
+                  className="col-span-3"
                   value={account?.id || ""}
                   onChange={(e) => {
                     const acc = ledger?.accounts.find((a) => a.id === e.target.value);
@@ -379,7 +376,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                         {acc.name}
                       </option>
                     ))}
-                </select>
+                </NativeSelect>
               </div>
 
               <div className="grid grid-cols-4 items-center gap-4">
@@ -498,13 +495,9 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                   <label htmlFor="month" className="text-right text-sm">
                     Month
                   </label>
-                  <select
+                  <NativeSelect
                     id="month"
-                    className={cn(
-                      "col-span-3 h-9 rounded-md border border-input bg-white px-3 py-1",
-                      "text-sm shadow-sm transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    )}
+                    className="col-span-3"
                     value={month}
                     onChange={(e) => setMonth(parseInt(e.target.value, 10))}
                   >
@@ -513,7 +506,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                         {m}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
               )}
 

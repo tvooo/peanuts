@@ -1,8 +1,8 @@
 import { runInAction } from "mobx";
 import type { Account } from "@/models/Account";
 import type { Ledger } from "@/models/Ledger";
-import { Transaction } from "@/models/Transaction";
-import type { Transfer } from "@/models/Transfer";
+import { Transaction, TransactionPosting } from "@/models/Transaction";
+import { Transfer } from "@/models/Transfer";
 
 /** A row of an account the user can act on */
 export type Entry = Transaction | Transfer;
@@ -67,4 +67,66 @@ export function setCleared(
     });
   apply(() => (cleared ? "cleared" : "open"));
   return () => apply((i) => before[i]!);
+}
+
+/**
+ * Replaces a transaction in `account` with a transfer to or from `other`, keeping the
+ * date, note, status and import link. Returns a function that undoes it.
+ */
+export function transactionToTransfer(
+  ledger: Ledger,
+  account: Account,
+  transaction: Transaction,
+  other: Account
+): () => void {
+  return runInAction(() => {
+    const transfer = new Transfer({ ledger, id: null });
+    const outgoing = transaction.amount < 0;
+    transfer.date = transaction.date;
+    transfer.amount = Math.abs(transaction.amount);
+    transfer.note = transaction.postings[0]?.note ?? "";
+    transfer.fromAccount = outgoing ? account : other;
+    transfer.toAccount = outgoing ? other : account;
+    // Keep the link to the imported statement row, so re-importing an overlapping export still
+    // recognises this movement
+    if (transaction.importId) {
+      if (outgoing) transfer.fromImportId = transaction.importId;
+      else transfer.toImportId = transaction.importId;
+    }
+    if (outgoing) transfer.fromStatus = transaction.status;
+    else transfer.toStatus = transaction.status;
+    ledger.transfers.push(transfer);
+
+    const restore = deleteEntries(ledger, [transaction]);
+    return () => {
+      deleteEntries(ledger, [transfer]);
+      restore();
+    };
+  });
+}
+
+/** Replaces a transfer with a transaction in `account`, keeping that side's status and import link */
+export function transferToTransaction(
+  ledger: Ledger,
+  account: Account,
+  transfer: Transfer
+): Transaction {
+  return runInAction(() => {
+    const outgoing = transfer.fromAccount?.id === account.id;
+    const posting = new TransactionPosting({ ledger, id: null });
+    posting.note = transfer.note;
+    posting.amount = outgoing ? -Math.abs(transfer.amount) : Math.abs(transfer.amount);
+
+    const transaction = new Transaction({ ledger, id: null });
+    transaction.account = account;
+    transaction.date = transfer.date;
+    transaction.importId = transfer.importIdFor(account);
+    transaction.status = outgoing ? transfer.fromStatus : transfer.toStatus;
+    transaction.postings.push(posting);
+
+    ledger.transactionPostings.push(posting);
+    ledger.transactions.push(transaction);
+    ledger.deleteTransfer(transfer);
+    return transaction;
+  });
 }

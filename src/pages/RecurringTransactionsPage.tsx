@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { RRule } from "rrule";
 import { Currency } from "@/components/Currency";
+import { NativeSelect } from "@/components/ui/native-select";
 import { RecurringTemplateModal } from "@/features/budget/RecurringTemplateModal";
 import {
   type GroupBy,
@@ -108,13 +109,8 @@ export const RecurringTransactionsPage = observer(() => {
           <div className={cn(containerClass, "py-4 flex gap-4 items-center")}>
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Group by:</span>
-              <select
-                className={cn(
-                  "h-9 rounded-md border border-input bg-white px-3 py-1",
-                  "text-sm shadow-sm transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                  "w-[150px]"
-                )}
+              <NativeSelect
+                className="w-[150px]"
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value as GroupBy)}
               >
@@ -122,18 +118,13 @@ export const RecurringTransactionsPage = observer(() => {
                 <option value="category">Category</option>
                 <option value="account">Bank account</option>
                 <option value="flow">Inflow/Outflow</option>
-              </select>
+              </NativeSelect>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Filter by recurrence:</span>
-              <select
-                className={cn(
-                  "h-9 rounded-md border border-input bg-white px-3 py-1",
-                  "text-sm shadow-sm transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                  "w-[150px]"
-                )}
+              <NativeSelect
+                className="w-[150px]"
                 value={recurrenceFilter}
                 onChange={(e) => setRecurrenceFilter(e.target.value as RecurrenceFilter)}
               >
@@ -143,18 +134,13 @@ export const RecurringTransactionsPage = observer(() => {
                 <option value="biweekly">Biweekly</option>
                 <option value="monthly">Monthly</option>
                 <option value="yearly">Yearly</option>
-              </select>
+              </NativeSelect>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Filter by category:</span>
-              <select
-                className={cn(
-                  "h-9 rounded-md border border-input bg-white px-3 py-1",
-                  "text-sm shadow-sm transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                  "w-50"
-                )}
+              <NativeSelect
+                className="w-50"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
               >
@@ -164,7 +150,7 @@ export const RecurringTransactionsPage = observer(() => {
                     {budget.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
           </div>
         </div>

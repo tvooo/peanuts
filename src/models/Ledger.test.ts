@@ -87,3 +87,32 @@ describe("mergePayees", () => {
     expect(target.importNames).toEqual(["Starbucks Hbf"]);
   });
 });
+
+function setupBudgets() {
+  const ledger = new Ledger();
+  const groceries = new Budget({ ledger, id: null });
+  const rent = new Budget({ ledger, id: null });
+  ledger.addBudget(groceries);
+  ledger.addBudget(rent);
+  return { ledger, groceries, rent, month: new Date(2026, 11, 1) };
+}
+
+describe("assignments", () => {
+  it("creates an assignment only for a non-zero amount", () => {
+    const { ledger, groceries, month } = setupBudgets();
+    ledger.setAssigned(groceries, month, 0);
+    expect(ledger.assignments).toHaveLength(0);
+    ledger.setAssigned(groceries, month, 5000);
+    ledger.setAssigned(groceries, new Date(2026, 11, 20), 4000);
+    expect(ledger.assignments).toHaveLength(1);
+    expect(ledger.assignmentFor(groceries, month)?.amount).toBe(4000);
+  });
+
+  it("moves money between budgets", () => {
+    const { ledger, groceries, rent, month } = setupBudgets();
+    ledger.setAssigned(groceries, month, 5000);
+    ledger.moveAssigned(groceries, rent, month, 2000);
+    expect(ledger.budgetAssignedForMonth(groceries, month)).toBe(3000);
+    expect(ledger.budgetAssignedForMonth(rent, month)).toBe(2000);
+  });
+});

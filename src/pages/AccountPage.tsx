@@ -9,7 +9,13 @@ import { Currency } from "@/components/Currency";
 import { FilterBar } from "@/components/FilterBar";
 import { Button } from "@/components/ui/button";
 import { toggleArchived } from "@/features/budget/accountCommands";
-import { deleteEntries, describeEntries, type Entry } from "@/features/budget/entryActions";
+import {
+  deleteEntries,
+  describeEntries,
+  type Entry,
+  transactionToTransfer,
+  transferToTransaction,
+} from "@/features/budget/entryActions";
 import { TransactionsTable } from "@/features/budget/TransactionsTable";
 import { transactionFilters } from "@/features/budget/transactionFilters";
 import { ImportStatementModal } from "@/features/import/ImportStatementModal";
@@ -135,89 +141,17 @@ export const AccountPage = observer(function AccountPage() {
     notify(`Deleted ${describeEntries(entries)}`, undo);
   };
 
-  const handleConvertTransactionToTransfer = (
-    transaction: Transaction,
-    targetAccountId: string
-  ) => {
+  const handleConvertTransactionToTransfer = (transaction: Transaction, otherId: string) => {
+    const other = ledger.accounts.find((a) => a.id === otherId);
+    if (!other) return;
     const wasSplit = transaction.isSplit;
-    let undo: (() => void) | undefined;
-    runInAction(() => {
-      // Get the posting and target account
-      const posting = transaction.postings[0];
-      const targetAccount = ledger.accounts.find((a) => a.id === targetAccountId);
-      if (!posting || !targetAccount) return;
-
-      // Create a new transfer
-      const transfer = new Transfer({ ledger, id: null });
-      transfer.date = transaction.date;
-      transfer.amount = Math.abs(posting.amount);
-      transfer.note = posting.note;
-
-      // Set from/to accounts based on amount sign
-      if (posting.amount >= 0) {
-        // Positive amount = money coming in = transfer TO this account FROM target
-        transfer.fromAccount = targetAccount;
-        transfer.toAccount = currentAccount;
-      } else {
-        // Negative amount = money going out = transfer FROM this account TO target
-        transfer.fromAccount = currentAccount;
-        transfer.toAccount = targetAccount;
-      }
-
-      // Keep the link to the imported statement row, so a re-import of an
-      // overlapping export still recognises this movement
-      if (transaction.importId) {
-        if (transfer.fromAccount === currentAccount) {
-          transfer.fromImportId = transaction.importId;
-          transfer.fromStatus = transaction.status;
-        } else {
-          transfer.toImportId = transaction.importId;
-          transfer.toStatus = transaction.status;
-        }
-      }
-
-      // Add transfer to ledger
-      ledger.transfers.push(transfer);
-
-      // Remove the transaction and its postings
-      const restore = deleteEntries(ledger, [transaction]);
-      undo = () => {
-        deleteEntries(ledger, [transfer]);
-        restore();
-      };
-    });
+    const undo = transactionToTransfer(ledger, currentAccount, transaction, other);
     // A transfer has one category at most: say so when a split's categories are dropped
-    if (wasSplit && undo)
-      notify("Converted split to a transfer; its categories were dropped", undo);
+    if (wasSplit) notify("Converted split to a transfer; its categories were dropped", undo);
   };
 
-  const handleConvertTransferToTransaction = (transfer: Transfer) => {
-    runInAction(() => {
-      // Create a new transaction
-      const transaction = new Transaction({ ledger, id: null });
-      transaction.account = currentAccount;
-      transaction.date = transfer.date;
-
-      // Create a posting
-      const posting = new TransactionPosting({ ledger, id: null });
-      posting.note = transfer.note;
-
-      // Determine amount based on whether this is from or to the current account
-      const isFromAccount = transfer.fromAccount?.id === currentAccount.id;
-      posting.amount = isFromAccount ? -Math.abs(transfer.amount) : Math.abs(transfer.amount);
-
-      // Carry over this account's side of the import link and status
-      transaction.importId = transfer.importIdFor(currentAccount);
-      transaction.status = isFromAccount ? transfer.fromStatus : transfer.toStatus;
-
-      transaction.postings.push(posting);
-      ledger.transactionPostings.push(posting);
-      ledger.transactions.push(transaction);
-
-      // Remove the transfer
-      ledger.deleteTransfer(transfer);
-    });
-  };
+  const handleConvertTransferToTransaction = (transfer: Transfer) =>
+    transferToTransaction(ledger, currentAccount, transfer);
 
   const handleToggleSelection = (id: string) => {
     setSelectedIds((prev) => {

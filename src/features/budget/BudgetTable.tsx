@@ -1,23 +1,15 @@
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
 import { isSameMonth, subMonths } from "date-fns";
 import { Archive, CheckCircle2, Circle, Trash2 } from "lucide-react";
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { twJoin } from "tailwind-merge";
 import { Currency } from "@/components/Currency";
 import { AmountCell, HeaderCell } from "@/components/Table";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { evaluateAmount } from "@/lib/amountExpression";
 import { emptyFilterState, type FilterState, matchesFilters } from "@/lib/filters";
-import { Assignment } from "@/models/Assignment";
 import type { Budget, BudgetCategory } from "@/models/Budget";
 import type { Goal } from "@/models/Goal";
 import type { Ledger } from "@/models/Ledger";
@@ -37,32 +29,23 @@ const stopPropagation = {
 // Allows negative numbers for moving money back to "to be budgeted"
 // Shows a popover with quick budget options (goal, last month, average)
 function AssignmentInput({
-  assignment,
   budget,
   ledger,
   currentMonth,
   onClose,
 }: {
-  assignment: Assignment;
   budget: Budget;
   ledger: Ledger;
   currentMonth: Date;
   onClose: () => void;
 }) {
-  const [value, setValue] = useState(() => formatCurrencyInput(assignment.amount));
+  const current = ledger.assignmentFor(budget, currentMonth)?.amount ?? 0;
+  const [value, setValue] = useState(() => formatCurrencyInput(current));
   const [popoverOpen, setPopoverOpen] = useState(true);
   // Set once the input is done, so a blur during unmount can't commit again (or after Escape)
   const closed = useRef(false);
 
-  // A new assignment joins the ledger only once it has an amount
-  const commit = (amount: number) => {
-    const isNew = !ledger.assignments.includes(assignment);
-    if (isNew && amount === 0) return;
-    runInAction(() => {
-      assignment.setAmount(amount);
-      if (isNew) ledger.assignments.push(assignment);
-    });
-  };
+  const commit = (amount: number) => ledger.setAssigned(budget, currentMonth, amount);
 
   const close = () => {
     closed.current = true;
@@ -72,7 +55,7 @@ function AssignmentInput({
   const handleBlur = () => {
     if (closed.current) return;
     // Empty is zero; text that isn't an amount keeps the current one
-    const parsed = evaluateAmount(value) ?? (value.trim() ? assignment.amount : 0);
+    const parsed = evaluateAmount(value) ?? (value.trim() ? current : 0);
     commit(parsed);
     setValue(formatCurrencyInput(parsed));
     setPopoverOpen(false);
@@ -88,9 +71,7 @@ function AssignmentInput({
   const goalAmount = goal?.type === "monthly_assignment" ? goal.targetAmount : null;
 
   const lastMonth = subMonths(currentMonth, 1);
-  const assignedLastMonth =
-    ledger.assignments.find((a) => a.budget === budget && a.date && isSameMonth(a.date, lastMonth))
-      ?.amount ?? 0;
+  const assignedLastMonth = ledger.assignmentFor(budget, lastMonth)?.amount ?? 0;
 
   const pastAssignments = ledger.assignments.filter(
     (a) => a.budget === budget && a.date && !isSameMonth(a.date, currentMonth) && a.amount !== 0
@@ -258,15 +239,83 @@ const CategoryHeader = observer(function CategoryHeader({
   );
 });
 
+const BudgetRow = observer(function BudgetRow({
+  budget,
+  ledger,
+  currentMonth,
+  isSelected,
+  isEditing,
+  onSelect,
+  onEdit,
+  onCloseEdit,
+}: {
+  budget: Budget;
+  ledger: Ledger;
+  currentMonth: Date;
+  isSelected: boolean;
+  isEditing: boolean;
+  onSelect: () => void;
+  onEdit: () => void;
+  onCloseEdit: () => void;
+}) {
+  return (
+    <tr
+      className={twJoin(
+        "cursor-pointer border-b border-stone-200",
+        budget.isArchived && "bg-stone-50/50 text-stone-500",
+        isSelected ? "bg-blue-50" : "hover:bg-stone-100"
+      )}
+      onClick={onSelect}
+    >
+      <td className="p-1 pl-8" />
+      <td className="py-2 px-3 pr-2 text-sm align-middle">
+        <div className="flex items-center">
+          {budget.goal && (
+            <GoalIndicator goal={budget.goal} month={currentMonth} className="mr-2" />
+          )}
+          {budget.name}
+        </div>
+      </td>
+      <td className="align-middle" {...stopPropagation}>
+        {isEditing ? (
+          <AssignmentInput
+            budget={budget}
+            ledger={ledger}
+            currentMonth={currentMonth}
+            onClose={onCloseEdit}
+          />
+        ) : (
+          <button type="button" className="py-2 px-3 pr-2 text-sm" onClick={onEdit}>
+            <AmountCell amount={ledger.budgetAssignedForMonth(budget, currentMonth)} />
+          </button>
+        )}
+      </td>
+      <td className="align-middle" {...stopPropagation}>
+        <ActivityPopover budget={budget} currentMonth={currentMonth} ledger={ledger} />
+      </td>
+      <td className="py-2 pr-2" {...stopPropagation}>
+        <MoveMoneyPopover sourceBudget={budget} currentMonth={currentMonth} ledger={ledger} />
+      </td>
+    </tr>
+  );
+});
+
+function GroupRow({ children }: { children: React.ReactNode }) {
+  return (
+    <tr className="border-b border-stone-200 bg-stone-50">
+      <td className="p-1 pl-8" />
+      <td colSpan={4} className="py-2 px-3 pr-2 text-sm font-bold">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
 interface BudgetTableProps {
   ledger: Ledger;
   currentMonth: Date;
   filters?: FilterState;
 }
-
-type BudgetRow = Budget;
-
-const columnHelper = createColumnHelper<BudgetRow>();
 
 export const BudgetTable = observer(function BudgetTable({
   currentMonth,
@@ -274,22 +323,7 @@ export const BudgetTable = observer(function BudgetTable({
   filters = emptyFilterState,
 }: BudgetTableProps) {
   const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
-  const [assignment, setAssignment] = useState<Assignment | null>(null);
-
-  const editAssignment = (budget: Budget) => {
-    const existing = ledger.assignments.find(
-      (a) => a.budget === budget && a.date && isSameMonth(a.date, currentMonth)
-    );
-    if (existing) return setAssignment(existing);
-    const draft = new Assignment({ ledger, id: null });
-    draft.budget = budget;
-    draft.date = currentMonth;
-    setAssignment(draft);
-  };
-  const isEditingAssignment = (budget: Budget) =>
-    assignment?.budget === budget &&
-    !!assignment.date &&
-    isSameMonth(assignment.date, currentMonth);
+  const [editing, setEditing] = useState<{ budget: Budget; month: Date } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
   // Handle Escape key to close panel
@@ -303,320 +337,83 @@ export const BudgetTable = observer(function BudgetTable({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [selectedBudget]);
 
-  // Get all budgets excluding "To be budgeted" and optionally archived
   const filterSpec = budgetFilters(ledger, currentMonth);
-  const matchesFilter = (budget: Budget) => matchesFilters(budget, filterSpec, filters);
-  const data = ledger.budgets.filter(
-    (budget) => !budget.isToBeBudgeted && !budget.isArchived && matchesFilter(budget)
+  const visible = ledger.budgets.filter(
+    (budget) => !budget.isToBeBudgeted && matchesFilters(budget, filterSpec, filters)
   );
-  const archivedData = ledger.budgets.filter(
-    (budget) => !budget.isToBeBudgeted && budget.isArchived && matchesFilter(budget)
-  );
+  const active = visible.filter((budget) => !budget.isArchived);
+  const archived = visible.filter((budget) => budget.isArchived);
+  const groups = [
+    ...ledger.budgetCategories.map((category) => ({
+      key: category.id,
+      header: <CategoryHeader category={category} ledger={ledger} />,
+      budgets: active.filter((budget) => budget.budgetCategory === category),
+    })),
+    {
+      key: "uncategorized",
+      header: "Uncategorized",
+      budgets: active.filter((budget) => !budget.budgetCategory),
+    },
+  ].filter((group) => group.budgets.length > 0);
 
-  // Define columns
-  const columns = useMemo(
-    () => [
-      columnHelper.display({
-        id: "checkbox",
-        header: () => null,
-        cell: () => null,
-      }),
-      columnHelper.display({
-        id: "name",
-        header: () => <HeaderCell>Budget</HeaderCell>,
-        cell: () => null,
-      }),
-      columnHelper.display({
-        id: "budgeted",
-        header: () => <HeaderCell alignRight>Budgeted</HeaderCell>,
-        cell: () => null,
-      }),
-      columnHelper.display({
-        id: "activity",
-        header: () => <HeaderCell alignRight>Activity</HeaderCell>,
-        cell: () => null,
-      }),
-      columnHelper.display({
-        id: "available",
-        header: () => <HeaderCell alignRight>Available</HeaderCell>,
-        cell: () => null,
-      }),
-    ],
-    []
+  const row = (budget: Budget) => (
+    <BudgetRow
+      key={budget.id}
+      budget={budget}
+      ledger={ledger}
+      currentMonth={currentMonth}
+      isSelected={selectedBudget === budget}
+      isEditing={editing?.budget === budget && isSameMonth(editing.month, currentMonth)}
+      onSelect={() => setSelectedBudget(budget)}
+      onEdit={() => setEditing({ budget, month: currentMonth })}
+      onCloseEdit={() => setEditing(null)}
+    />
   );
-
-  const table = useReactTable({
-    data,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    autoResetAll: false,
-  });
 
   return (
     <div className="flex h-full bg-card">
       <div className="flex-1 overflow-auto min-w-0">
         <table className="table w-full table-fixed">
           <thead className="sticky top-0 bg-card z-10">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b border-stone-300">
-                {headerGroup.headers.map((header) => {
-                  const widthClass =
-                    header.id === "checkbox"
-                      ? "w-[64px]"
-                      : header.id === "budgeted" ||
-                          header.id === "activity" ||
-                          header.id === "available"
-                        ? "w-[160px]"
-                        : "";
-                  const headerClasses =
-                    header.id === "checkbox"
-                      ? `p-1 pl-8 ${widthClass}`
-                      : header.id === "available"
-                        ? `pr-2 ${widthClass}`
-                        : `px-3 pr-2 ${widthClass}`;
-                  return (
-                    <th key={header.id} className={headerClasses}>
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
-                    </th>
-                  );
-                })}
-              </tr>
-            ))}
+            <tr className="border-b border-stone-300">
+              <th className="w-[64px] p-1 pl-8" />
+              <th className="px-3 pr-2">
+                <HeaderCell>Budget</HeaderCell>
+              </th>
+              <th className="w-[160px] px-3 pr-2">
+                <HeaderCell alignRight>Budgeted</HeaderCell>
+              </th>
+              <th className="w-[160px] px-3 pr-2">
+                <HeaderCell alignRight>Activity</HeaderCell>
+              </th>
+              <th className="w-[160px] pr-2">
+                <HeaderCell alignRight>Available</HeaderCell>
+              </th>
+            </tr>
           </thead>
           <tbody>
-            {/* Render budgets grouped by category */}
-            {ledger.budgetCategories.map((budgetCategory) => {
-              const categoryBudgets = data.filter(
-                (budget) => budget.budgetCategory === budgetCategory
-              );
-              if (categoryBudgets.length === 0) return null;
-              return (
-                <Fragment key={budgetCategory.id}>
-                  <tr className="border-b border-stone-200 bg-stone-50">
-                    <td className="p-1 pl-8 w-[64px]" />
-                    <td colSpan={4} className="py-2 px-3 pr-2">
-                      <CategoryHeader category={budgetCategory} ledger={ledger} />
-                    </td>
-                  </tr>
-                  {categoryBudgets.map((budget, idx) => (
-                    <tr
-                      className={`hover:bg-stone-100 rounded-md border-b border-stone-200 cursor-pointer ${selectedBudget === budget ? "bg-blue-50 hover:bg-blue-50" : ""}`}
-                      key={idx}
-                      onClick={() => setSelectedBudget(budget)}
-                    >
-                      <td className="p-1 pl-8 w-[64px] align-middle" {...stopPropagation}>
-                        <Checkbox />
-                      </td>
-                      <td className="py-2 px-3 pr-2 text-sm align-middle">
-                        <div className="flex items-center">
-                          {budget.goal && (
-                            <GoalIndicator
-                              goal={budget.goal}
-                              month={currentMonth}
-                              className="mr-2"
-                            />
-                          )}
-                          {budget.name}
-                        </div>
-                      </td>
-                      {isEditingAssignment(budget) ? (
-                        <td className="align-middle" {...stopPropagation}>
-                          <AssignmentInput
-                            assignment={assignment!}
-                            budget={budget}
-                            ledger={ledger}
-                            currentMonth={currentMonth}
-                            onClose={() => setAssignment(null)}
-                          />
-                        </td>
-                      ) : (
-                        <td className="align-middle" {...stopPropagation}>
-                          <button
-                            type="button"
-                            className="py-2 px-3 pr-2 text-sm"
-                            onClick={() => editAssignment(budget)}
-                          >
-                            <AmountCell
-                              amount={ledger.budgetAssignedForMonth(budget, currentMonth)}
-                            />
-                          </button>
-                        </td>
-                      )}
-
-                      <td className="align-middle" {...stopPropagation}>
-                        <ActivityPopover
-                          budget={budget}
-                          currentMonth={currentMonth}
-                          ledger={ledger}
-                        />
-                      </td>
-                      <td className="py-2 pr-2" {...stopPropagation}>
-                        <MoveMoneyPopover
-                          sourceBudget={budget}
-                          currentMonth={currentMonth}
-                          ledger={ledger}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </Fragment>
-              );
-            })}
-            {/* Uncategorized budgets */}
-            {data.filter((budget) => !budget.budgetCategory).length > 0 && (
-              <Fragment>
-                <tr className="border-b border-stone-200 bg-stone-50">
-                  <td className="p-1 pl-8 w-[64px]" />
-                  <td colSpan={4} className="py-2 px-3 pr-2 text-sm font-bold">
-                    Uncategorized
-                  </td>
-                </tr>
-                {data
-                  .filter((budget) => !budget.budgetCategory)
-                  .map((budget, idx) => (
-                    <tr
-                      className={`hover:bg-stone-100 rounded-md border-b border-stone-200 cursor-pointer ${selectedBudget === budget ? "bg-blue-50 hover:bg-blue-50" : ""}`}
-                      key={idx}
-                      onClick={() => setSelectedBudget(budget)}
-                    >
-                      <td className="p-1 pl-8 w-[64px] align-middle" {...stopPropagation}>
-                        <Checkbox />
-                      </td>
-                      <td className="py-2 px-3 pr-2 text-sm align-middle">
-                        <div className="flex items-center">
-                          {budget.goal && (
-                            <GoalIndicator
-                              goal={budget.goal}
-                              month={currentMonth}
-                              className="mr-2"
-                            />
-                          )}
-                          {budget.name}
-                        </div>
-                      </td>
-                      {isEditingAssignment(budget) ? (
-                        <td className="align-middle" {...stopPropagation}>
-                          <AssignmentInput
-                            assignment={assignment!}
-                            budget={budget}
-                            ledger={ledger}
-                            currentMonth={currentMonth}
-                            onClose={() => setAssignment(null)}
-                          />
-                        </td>
-                      ) : (
-                        <td className="align-middle" {...stopPropagation}>
-                          <button
-                            type="button"
-                            className="py-2 px-3 pr-2 text-sm"
-                            onClick={() => editAssignment(budget)}
-                          >
-                            <AmountCell
-                              amount={ledger.budgetAssignedForMonth(budget, currentMonth)}
-                            />
-                          </button>
-                        </td>
-                      )}
-
-                      <td className="align-middle" {...stopPropagation}>
-                        <ActivityPopover
-                          budget={budget}
-                          currentMonth={currentMonth}
-                          ledger={ledger}
-                        />
-                      </td>
-                      <td className="py-2 pr-2" {...stopPropagation}>
-                        <MoveMoneyPopover
-                          sourceBudget={budget}
-                          currentMonth={currentMonth}
-                          ledger={ledger}
-                        />
-                      </td>
-                    </tr>
-                  ))}
+            {groups.map((group) => (
+              <Fragment key={group.key}>
+                <GroupRow>{group.header}</GroupRow>
+                {group.budgets.map(row)}
               </Fragment>
+            ))}
+            {archived.length > 0 && (
+              <tr className="border-b border-stone-200">
+                <td className="p-1 pl-8" />
+                <td colSpan={4} className="py-2 px-3 pr-2">
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-700"
+                    onClick={() => setShowArchived(!showArchived)}
+                  >
+                    <Archive size={14} />
+                    {showArchived ? "Hide" : "Show"} archived ({archived.length})
+                  </button>
+                </td>
+              </tr>
             )}
-            {/* Archived budgets toggle and section */}
-            {archivedData.length > 0 && (
-              <Fragment>
-                <tr className="border-b border-stone-200">
-                  <td className="p-1 pl-8 w-[64px]" />
-                  <td colSpan={4} className="py-2 px-3 pr-2">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-700"
-                      onClick={() => setShowArchived(!showArchived)}
-                    >
-                      <Archive size={14} />
-                      {showArchived ? "Hide" : "Show"} archived ({archivedData.length})
-                    </button>
-                  </td>
-                </tr>
-                {showArchived &&
-                  archivedData.map((budget, idx) => (
-                    <tr
-                      className={`hover:bg-stone-100 rounded-md border-b border-stone-200 cursor-pointer bg-stone-50/50 ${selectedBudget === budget ? "bg-blue-50 hover:bg-blue-50" : ""}`}
-                      key={idx}
-                      onClick={() => setSelectedBudget(budget)}
-                    >
-                      <td className="p-1 pl-8 w-[64px] align-middle" {...stopPropagation}>
-                        <Checkbox />
-                      </td>
-                      <td className="py-2 px-3 pr-2 text-sm align-middle text-stone-500">
-                        <div className="flex items-center">
-                          {budget.goal && (
-                            <GoalIndicator
-                              goal={budget.goal}
-                              month={currentMonth}
-                              className="mr-2"
-                            />
-                          )}
-                          {budget.name}
-                        </div>
-                      </td>
-                      {isEditingAssignment(budget) ? (
-                        <td className="align-middle" {...stopPropagation}>
-                          <AssignmentInput
-                            assignment={assignment!}
-                            budget={budget}
-                            ledger={ledger}
-                            currentMonth={currentMonth}
-                            onClose={() => setAssignment(null)}
-                          />
-                        </td>
-                      ) : (
-                        <td className="align-middle" {...stopPropagation}>
-                          <button
-                            type="button"
-                            className="py-2 px-3 pr-2 text-sm"
-                            onClick={() => editAssignment(budget)}
-                          >
-                            <AmountCell
-                              amount={ledger.budgetAssignedForMonth(budget, currentMonth)}
-                            />
-                          </button>
-                        </td>
-                      )}
-                      <td className="align-middle" {...stopPropagation}>
-                        <ActivityPopover
-                          budget={budget}
-                          currentMonth={currentMonth}
-                          ledger={ledger}
-                        />
-                      </td>
-                      <td className="py-2 pr-2" {...stopPropagation}>
-                        <MoveMoneyPopover
-                          sourceBudget={budget}
-                          currentMonth={currentMonth}
-                          ledger={ledger}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-              </Fragment>
-            )}
+            {showArchived && archived.map(row)}
           </tbody>
         </table>
       </div>

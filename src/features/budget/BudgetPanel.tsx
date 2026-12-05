@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { Budget } from "@/models/Budget";
 import { Goal, type GoalType } from "@/models/Goal";
@@ -124,9 +125,8 @@ export const BudgetPanel = observer(function BudgetPanel({
 
             <div className="space-y-2">
               <Label htmlFor="budget-category">Group</Label>
-              <select
+              <NativeSelect
                 id="budget-category"
-                className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
                 value={budget.budgetCategory?.id || ""}
                 onChange={(e) => {
                   const budgetCategory = ledger?.getBudgetCategoryByID(e.target.value);
@@ -139,7 +139,7 @@ export const BudgetPanel = observer(function BudgetPanel({
                     {cat.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
 
             <div className="space-y-2">
