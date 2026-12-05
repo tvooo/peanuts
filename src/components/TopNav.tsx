@@ -14,7 +14,7 @@ import { containerClass } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { useLedger } from "@/utils/useLedger";
 
-const navItems = [
+export const navItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
   { title: "Budget", url: "/budget", icon: Wallet },
   { title: "Recurring", url: "/recurring", icon: CalendarSync },
