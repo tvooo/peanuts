@@ -1,4 +1,3 @@
-import { isSameMonth } from "date-fns";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
 import { Combobox } from "@/components/Combobox";
@@ -9,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { evaluateAmount } from "@/lib/amountExpression";
-import { Assignment } from "@/models/Assignment";
 import type { Budget } from "@/models/Budget";
 import type { Ledger } from "@/models/Ledger";
 import { formatCurrencyInput } from "@/utils/formatting";
@@ -55,33 +53,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
     const actualSource = isOverspent ? selectedBudget : sourceBudget;
     const actualTarget = isOverspent ? sourceBudget : selectedBudget;
 
-    // Get or create source assignment
-    let sourceAssignment = ledger.assignments.find(
-      (a) => a.budget === actualSource && isSameMonth(a.date!, currentMonth)
-    );
-    if (!sourceAssignment) {
-      sourceAssignment = new Assignment({ ledger, id: null });
-      sourceAssignment.budget = actualSource;
-      sourceAssignment.date = currentMonth;
-      sourceAssignment.amount = 0;
-      ledger.assignments.push(sourceAssignment);
-    }
-
-    // Get or create target assignment
-    let targetAssignment = ledger.assignments.find(
-      (a) => a.budget === actualTarget && isSameMonth(a.date!, currentMonth)
-    );
-    if (!targetAssignment) {
-      targetAssignment = new Assignment({ ledger, id: null });
-      targetAssignment.budget = actualTarget;
-      targetAssignment.date = currentMonth;
-      targetAssignment.amount = 0;
-      ledger.assignments.push(targetAssignment);
-    }
-
-    // Move money: decrease source, increase target
-    sourceAssignment.setAmount(sourceAssignment.amount - amount);
-    targetAssignment.setAmount(targetAssignment.amount + amount);
+    ledger.moveAssigned(actualSource, actualTarget, currentMonth, amount);
 
     // Reset and close
     setAmountInput("");

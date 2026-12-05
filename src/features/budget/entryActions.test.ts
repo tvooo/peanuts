@@ -3,7 +3,13 @@ import { Account } from "@/models/Account";
 import { Ledger } from "@/models/Ledger";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
-import { deleteEntries, setCleared, statusInAccount } from "./entryActions";
+import {
+  deleteEntries,
+  setCleared,
+  statusInAccount,
+  transactionToTransfer,
+  transferToTransaction,
+} from "./entryActions";
 
 function setup() {
   const ledger = new Ledger();
@@ -47,5 +53,41 @@ describe("setCleared", () => {
     undo();
     expect(transaction.status).toBe("cleared");
     expect(transfer.toStatus).toBe("open");
+  });
+});
+
+describe("conversions", () => {
+  it("turns a split outflow into one transfer, and undoes it", () => {
+    const { ledger, account, transaction, posting } = setup();
+    const other = ledger.accounts[1]!;
+    const second = new TransactionPosting({ ledger, id: null });
+    posting.amount = -300;
+    second.amount = -200;
+    transaction.postings.push(second);
+    transaction.status = "cleared";
+    ledger.transfers.length = 0;
+
+    const undo = transactionToTransfer(ledger, account, transaction, other);
+    expect(ledger.transactions).toHaveLength(0);
+    const transfer = ledger.transfers[0]!;
+    expect([transfer.fromAccount, transfer.toAccount, transfer.amount]).toEqual([
+      account,
+      other,
+      500,
+    ]);
+    expect(transfer.fromStatus).toBe("cleared");
+
+    undo();
+    expect(ledger.transfers).toHaveLength(0);
+    expect(ledger.transactions).toEqual([transaction]);
+  });
+
+  it("turns an incoming transfer into a positive transaction", () => {
+    const { ledger, account, transfer } = setup();
+    transfer.amount = 1000;
+    const transaction = transferToTransaction(ledger, account, transfer);
+    expect(ledger.transfers).toHaveLength(0);
+    expect(transaction.account).toBe(account);
+    expect(transaction.amount).toBe(1000);
   });
 });

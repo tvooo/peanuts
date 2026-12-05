@@ -345,6 +345,25 @@ export const TransactionsTable = observer(function TransactionsTable({
     overscan: 10, // Render 10 extra rows above/below viewport
   });
 
+  // Saves the open row. A saved new row opens the next one, unless `then` takes over (a conversion).
+  const saveEditing = useCallback(
+    (then?: () => void) => {
+      if (!editingState) return;
+      const { original, draft, isNew } = editingState;
+      saveDraft(ledger, original, draft);
+      if (original instanceof Transaction && !then) ledger.updatePayeeBudget(original);
+      setEditingState(null);
+      if (then) then();
+      else if (isNew && draft.date) onRequestNewTransaction?.(draft.date);
+    },
+    [editingState, ledger, onRequestNewTransaction]
+  );
+
+  const cancelEditing = useCallback(() => {
+    if (editingState?.isNew) discardNew(ledger, editingState);
+    setEditingState(null);
+  }, [editingState, ledger]);
+
   // Render a single row based on its data type and editing state
   const renderRow = useCallback(
     (row: (typeof rows)[0]) => {
@@ -352,79 +371,19 @@ export const TransactionsTable = observer(function TransactionsTable({
 
       // Use existing row components for rendering
       if (isTransaction(rowData)) {
-        // Check if this transaction is being edited
         if (editingState?.type === "transaction" && editingState.original === rowData) {
-          const draft = editingState.draft;
-          // Use SplitTransactionFormRow for split transactions, TransactionFormRow for regular
-          if (draft.isSplit) {
-            return (
-              <SplitTransactionFormRow
-                transaction={draft}
-                key={row.id}
-                onSave={() => {
-                  // Copy draft back to original
-                  saveDraft(ledger, rowData, draft);
-                  // Update payee -> budget mapping
-                  ledger.updatePayeeBudget(rowData);
-                  const wasNew = editingState.isNew;
-                  const savedDate = draft.date;
-                  setEditingState(null);
-                  // If this was a new transaction, create another for rapid entry
-                  if (wasNew && savedDate) {
-                    onRequestNewTransaction?.(savedDate);
-                  }
-                }}
-                onCancel={() => {
-                  // If this is a new transaction, delete it from the ledger
-                  if (editingState.isNew) {
-                    ledger.deleteTransaction(rowData);
-                  }
-                  // Discard draft
-                  setEditingState(null);
-                }}
-                onConvertToTransfer={(accountId) => {
-                  // Copy draft to original first, then convert
-                  saveDraft(ledger, rowData, draft);
-                  setEditingState(null);
-                  onConvertTransactionToTransfer?.(rowData, accountId);
-                }}
-              />
-            );
-          } else {
-            return (
-              <TransactionFormRow
-                transaction={draft}
-                key={row.id}
-                onSave={() => {
-                  // Copy draft back to original
-                  saveDraft(ledger, rowData, draft);
-                  // Update payee -> budget mapping
-                  ledger.updatePayeeBudget(rowData);
-                  const wasNew = editingState.isNew;
-                  const savedDate = draft.date;
-                  setEditingState(null);
-                  // If this was a new transaction, create another for rapid entry
-                  if (wasNew && savedDate) {
-                    onRequestNewTransaction?.(savedDate);
-                  }
-                }}
-                onCancel={() => {
-                  // If this is a new transaction, delete it from the ledger
-                  if (editingState.isNew) {
-                    ledger.deleteTransaction(rowData);
-                  }
-                  // Discard draft
-                  setEditingState(null);
-                }}
-                onConvertToTransfer={(accountId) => {
-                  // Copy draft to original first, then convert
-                  saveDraft(ledger, rowData, draft);
-                  setEditingState(null);
-                  onConvertTransactionToTransfer?.(rowData, accountId);
-                }}
-              />
-            );
-          }
+          const Form = editingState.draft.isSplit ? SplitTransactionFormRow : TransactionFormRow;
+          return (
+            <Form
+              transaction={editingState.draft}
+              key={row.id}
+              onSave={() => saveEditing()}
+              onCancel={cancelEditing}
+              onConvertToTransfer={(accountId) =>
+                saveEditing(() => onConvertTransactionToTransfer?.(rowData, accountId))
+              }
+            />
+          );
         }
         return (
           <TransactionRow
@@ -439,39 +398,17 @@ export const TransactionsTable = observer(function TransactionsTable({
           />
         );
       } else if (isTransfer(rowData)) {
-        // Check if this transfer is being edited
         if (editingState?.type === "transfer" && editingState.original === rowData) {
-          const draft = editingState.draft;
           return (
             <TransferFormRow
-              transfer={draft}
+              transfer={editingState.draft}
               currentAccountId={currentAccount.id}
               key={row.id}
-              onSave={() => {
-                // Copy draft back to original
-                saveDraft(ledger, rowData, draft);
-                const wasNew = editingState.isNew;
-                const savedDate = draft.date;
-                setEditingState(null);
-                // If this was a new transfer, create a new transaction for rapid entry
-                if (wasNew && savedDate) {
-                  onRequestNewTransaction?.(savedDate);
-                }
-              }}
-              onCancel={() => {
-                // If this is a new transfer, delete it from the ledger
-                if (editingState.isNew) {
-                  ledger.deleteTransfer(rowData);
-                }
-                // Discard draft
-                setEditingState(null);
-              }}
-              onConvertToTransaction={() => {
-                // Copy draft to original first, then convert
-                saveDraft(ledger, rowData, draft);
-                setEditingState(null);
-                onConvertTransferToTransaction?.(rowData);
-              }}
+              onSave={() => saveEditing()}
+              onCancel={cancelEditing}
+              onConvertToTransaction={() =>
+                saveEditing(() => onConvertTransferToTransaction?.(rowData))
+              }
             />
           );
         }
@@ -495,12 +432,12 @@ export const TransactionsTable = observer(function TransactionsTable({
       editingState,
       expandedIds,
       selectedIds,
-      ledger,
       currentAccount.id,
       onToggleSelection,
       onConvertTransactionToTransfer,
       onConvertTransferToTransaction,
-      onRequestNewTransaction,
+      saveEditing,
+      cancelEditing,
       handleToggleExpand,
       focusedId,
       edit,

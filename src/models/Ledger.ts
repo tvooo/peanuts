@@ -3,7 +3,7 @@ import { action, computed, observable } from "mobx";
 import { Account } from "@/models/Account";
 import { Budget, BudgetCategory } from "@/models/Budget";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
-import type { Balance } from "@/utils/types";
+import type { Amount, Balance } from "@/utils/types";
 import { Assignment } from "./Assignment";
 import type { BalanceAssertion } from "./BalanceAssertion";
 import { Goal } from "./Goal";
@@ -11,6 +11,16 @@ import { CURRENT_VERSION, migrateLedger } from "./migrations";
 import { Payee } from "./Payee";
 import { RecurringTemplate } from "./RecurringTemplate";
 import { Transfer } from "./Transfer";
+
+/** An amount that counts towards a budget's activity; see `Ledger.budgetEffects` */
+export interface BudgetEffect {
+  date: Date;
+  budget: Budget;
+  amount: Amount;
+  /** The payee, or for a transfer the tracking account */
+  label: string;
+  note: string;
+}
 
 export class Ledger {
   @observable
@@ -228,6 +238,36 @@ export class Ledger {
   addBudget(budget: Budget) {
     this._budgets.push(budget);
     this.incrementVersion();
+  }
+
+  assignmentFor(budget: Budget, month: Date): Assignment | undefined {
+    return this.assignments.find(
+      (a) => a.budget === budget && a.date && isSameMonth(a.date, month)
+    );
+  }
+
+  /** Sets what is assigned to `budget` in `month`, creating the assignment when needed */
+  @action
+  setAssigned(budget: Budget, month: Date, amount: Amount) {
+    const existing = this.assignmentFor(budget, month);
+    if (existing) {
+      if (existing.amount !== amount) existing.setAmount(amount);
+      return;
+    }
+    if (amount === 0) return;
+    const assignment = new Assignment({ ledger: this, id: null });
+    assignment.budget = budget;
+    assignment.date = month;
+    assignment.amount = amount;
+    this.assignments.push(assignment);
+    this.incrementVersion();
+  }
+
+  /** Moves `amount` of what is assigned in `month` from one budget to another */
+  @action
+  moveAssigned(from: Budget, to: Budget, month: Date, amount: Amount) {
+    this.setAssigned(from, month, (this.assignmentFor(from, month)?.amount ?? 0) - amount);
+    this.setAssigned(to, month, (this.assignmentFor(to, month)?.amount ?? 0) + amount);
   }
 
   @action
@@ -527,38 +567,48 @@ export class Ledger {
    */
   inflowAfterMonth(date: Date): Balance {
     const endOfGivenMonth = endOfMonth(date);
-    const toBeBudgeted = this.getInflowBudget();
-    if (!toBeBudgeted) return 0;
-
     let total = 0;
+    for (const effect of this.budgetEffects()) {
+      if (effect.budget.isToBeBudgeted && effect.date > endOfGivenMonth) total += effect.amount;
+    }
+    return total;
+  }
 
-    // Sum transaction postings to the inflow budget after the month
+  /**
+   * Every amount that counts as activity of a budget, up to today: postings in
+   * budget accounts, and transfers between a budget and a tracking account
+   * (to the transfer's budget, or "To be budgeted").
+   */
+  *budgetEffects(): Generator<BudgetEffect> {
     for (const t of this.transactions) {
-      if (t.isFuture || t.account?.type === "tracking") continue;
-      if (!t.date || t.date <= endOfGivenMonth) continue;
-
+      if (t.isFuture || t.account?.type === "tracking" || !t.date) continue;
       for (const p of t.postings) {
-        if (p.budget?.id === toBeBudgeted.id) {
-          total += p.amount;
-        }
+        if (!p.budget) continue;
+        yield {
+          date: t.date,
+          budget: p.budget,
+          amount: p.amount,
+          label: t.payee?.name ?? "",
+          note: p.note,
+        };
       }
     }
 
-    // Sum cross-type transfers that affect the inflow budget after the month
+    const toBeBudgeted = this.getInflowBudget();
     for (const t of this.transfers) {
-      if (t.isFuture) continue;
-      if (!t.date || t.date <= endOfGivenMonth) continue;
+      if (t.isFuture || !t.date) continue;
       if (t.toAccount?.type === t.fromAccount?.type) continue;
-
-      // Only count if it goes to the inflow budget (or no budget specified)
-      const targetBudget = t.budget ?? toBeBudgeted;
-      if (targetBudget.id !== toBeBudgeted.id) continue;
-
-      const amount = t.toAccount?.type === "budget" ? t.amount : -t.amount;
-      total += amount;
+      const budget = t.budget ?? toBeBudgeted;
+      if (!budget) continue;
+      const intoBudget = t.toAccount?.type === "budget";
+      yield {
+        date: t.date,
+        budget,
+        amount: intoBudget ? t.amount : -t.amount,
+        label: (intoBudget ? t.fromAccount : t.toAccount)?.name ?? "",
+        note: t.note,
+      };
     }
-
-    return total;
   }
 
   /**
@@ -590,7 +640,6 @@ export class Ledger {
     }
 
     const endOfMonthDate = endOfMonth(date);
-    const toBeBudgeted = this.getInflowBudget();
 
     // Initialize accumulators for all budgets
     const result = new Map<
@@ -607,55 +656,14 @@ export class Ledger {
       result.set(budget.id, { available: 0, activity: 0, assigned: 0, activityThrough: 0 });
     }
 
-    // Single pass through transactions
-    for (const t of this.transactions) {
-      if (t.isFuture || t.account?.type === "tracking") continue;
-      if (!t.date) continue;
-
-      const isInMonth = isSameMonth(t.date, date);
-      const isThroughMonth = isBefore(t.date, endOfMonthDate);
-
-      for (const p of t.postings) {
-        if (!p.budget) continue;
-        const acc = result.get(p.budget.id);
-        if (!acc) continue;
-
-        if (isInMonth) {
-          acc.activity += p.amount;
-        }
-        if (isThroughMonth) {
-          acc.activityThrough += p.amount;
-        }
-      }
-    }
-
-    // Single pass through cross-type transfers
-    for (const t of this.transfers) {
-      if (t.isFuture) continue;
-      if (!t.date) continue;
-      if (t.toAccount?.type === t.fromAccount?.type) continue; // Not cross-type
-
-      const isInMonth = isSameMonth(t.date, date);
-      const isThroughMonth = isBefore(t.date, endOfMonthDate);
-
-      // Determine which budget this affects
-      const targetBudget = t.budget ?? toBeBudgeted;
-      if (!targetBudget) continue;
-
-      const acc = result.get(targetBudget.id);
+    for (const effect of this.budgetEffects()) {
+      const acc = result.get(effect.budget.id);
       if (!acc) continue;
-
-      const amount = t.toAccount?.type === "budget" ? t.amount : -t.amount;
-
-      if (isInMonth) {
-        acc.activity += amount;
-      }
-      if (isThroughMonth) {
-        acc.activityThrough += amount;
-      }
+      if (isSameMonth(effect.date, date)) acc.activity += effect.amount;
+      if (isBefore(effect.date, endOfMonthDate)) acc.activityThrough += effect.amount;
     }
 
-    // Single pass through assignments for assigned amounts
+    // Single pass through assignments for assigned amounts    // Single pass through assignments for assigned amounts
     let totalAssignedThroughMonth = 0;
     for (const a of this.assignments) {
       if (!a.date || !a.budget) continue;
