@@ -1,6 +1,7 @@
 import { runInAction } from "mobx";
 import type { Account } from "@/models/Account";
 import type { Ledger } from "@/models/Ledger";
+import type { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
 
@@ -71,14 +72,14 @@ export function setCleared(
 
 /**
  * Replaces a transaction in `account` with a transfer to or from `other`, keeping the
- * date, note, status and import link. Returns a function that undoes it.
+ * date, note, status and import link. Returns the transfer and a function that undoes it.
  */
 export function transactionToTransfer(
   ledger: Ledger,
   account: Account,
   transaction: Transaction,
   other: Account
-): () => void {
+): { transfer: Transfer; undo: () => void } {
   return runInAction(() => {
     const transfer = new Transfer({ ledger, id: null });
     const outgoing = transaction.amount < 0;
@@ -98,27 +99,35 @@ export function transactionToTransfer(
     ledger.transfers.push(transfer);
 
     const restore = deleteEntries(ledger, [transaction]);
-    return () => {
+    const undo = () => {
       deleteEntries(ledger, [transfer]);
       restore();
     };
+    return { transfer, undo };
   });
 }
 
-/** Replaces a transfer with a transaction in `account`, keeping that side's status and import link */
+/**
+ * Replaces a transfer with a transaction in `account`, keeping that side's status and import
+ * link. With a payee, the transaction gets it, and the payee's last category unless the transfer
+ * had one.
+ */
 export function transferToTransaction(
   ledger: Ledger,
   account: Account,
-  transfer: Transfer
+  transfer: Transfer,
+  payee: Payee | null = null
 ): Transaction {
   return runInAction(() => {
     const outgoing = transfer.fromAccount?.id === account.id;
     const posting = new TransactionPosting({ ledger, id: null });
     posting.note = transfer.note;
+    posting.budget = transfer.budget ?? (payee && ledger.getLastBudgetForPayee(payee.id)) ?? null;
     posting.amount = outgoing ? -Math.abs(transfer.amount) : Math.abs(transfer.amount);
 
     const transaction = new Transaction({ ledger, id: null });
     transaction.account = account;
+    transaction.payee = payee;
     transaction.date = transfer.date;
     transaction.importId = transfer.importIdFor(account);
     transaction.status = outgoing ? transfer.fromStatus : transfer.toStatus;

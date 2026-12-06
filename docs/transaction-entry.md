@@ -16,7 +16,7 @@ Every field is a text input in tab order. Focusing a field selects its text, so 
 
 `AUTO_HIGHLIGHT_FIRST_MATCH` in `Combobox.tsx` switches to highlighting the best match while typing, so Tab takes it instead of creating a new entry.
 
-Choosing a payee fills in its last category if the category is empty. Choosing an account turns the transaction into a transfer; choosing "Split" splits it. Both happen when the field is left, not while highlighting.
+Choosing a payee fills in its last category if the category is empty. Choosing an account turns the transaction into a transfer; choosing "Split" splits it. Both happen when the field is left, not while highlighting. The row stays open as the transfer, with the account field focused, so Tab carries on from there; Escape then closes it without discarding it. The other way round, choosing a payee in a transfer's account field turns it into a transaction with that payee.
 
 **Note.** Plain text.
 

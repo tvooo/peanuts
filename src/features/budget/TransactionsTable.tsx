@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { BalanceAssertion } from "@/models/BalanceAssertion";
 import type { Ledger } from "@/models/Ledger";
+import type { Payee } from "@/models/Payee";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
 import { Transaction } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
@@ -57,8 +58,13 @@ interface TransactionsTableProps {
   onSelectAll: () => void;
   onNewTransaction: () => void;
   onImportStatement: () => void;
-  onConvertTransactionToTransfer?: (transaction: Transaction, accountId: string) => void;
-  onConvertTransferToTransaction?: (transfer: Transfer) => void;
+  /** Returns the transfer, which stays open for editing */
+  onConvertTransactionToTransfer?: (
+    transaction: Transaction,
+    accountId: string
+  ) => Transfer | undefined;
+  /** Returns the transaction, which stays open for editing */
+  onConvertTransferToTransaction?: (transfer: Transfer, payee: Payee | null) => Transaction;
   /** ID of transaction to automatically enter edit mode for (e.g., newly created) */
   autoEditTransactionId?: string | null;
   /** ID of transfer to automatically enter edit mode for (e.g., newly created) */
@@ -89,9 +95,21 @@ function isTransfer(tr: TableRow): tr is Transfer {
 
 const columnHelper = createColumnHelper<TableRow>();
 
-type EditingState =
-  | { type: "transaction"; original: Transaction; draft: Transaction; isNew?: boolean }
-  | { type: "transfer"; original: Transfer; draft: Transfer; isNew?: boolean };
+/**
+ * `isNew`: saving opens the next new row, and an unchanged one is discarded.
+ * `fromConversion`: the row just changed from transaction to transfer or back; it holds what was
+ * typed before, so it is never discarded.
+ */
+type EditingState = { isNew?: boolean; fromConversion?: boolean } & (
+  | { type: "transaction"; original: Transaction; draft: Transaction }
+  | { type: "transfer"; original: Transfer; draft: Transfer }
+);
+
+function editingStateFor(entry: Entry, extra: Pick<EditingState, "isNew" | "fromConversion">) {
+  return entry instanceof Transaction
+    ? ({ type: "transaction", original: entry, draft: entry.clone(), ...extra } as const)
+    : ({ type: "transfer", original: entry, draft: entry.clone(), ...extra } as const);
+}
 
 function snapshot(item: Transaction | Transfer): string {
   return JSON.stringify(
@@ -154,7 +172,7 @@ export const TransactionsTable = observer(function TransactionsTable({
       if (editingState) {
         if (editingState.original === next.original) return true;
         if (isEdited(editingState)) return false;
-        if (editingState.isNew) discardNew(ledger, editingState);
+        if (editingState.isNew && !editingState.fromConversion) discardNew(ledger, editingState);
       }
       setExpandedIds((prev) => {
         const ids = new Set(prev);
@@ -345,22 +363,28 @@ export const TransactionsTable = observer(function TransactionsTable({
     overscan: 10, // Render 10 extra rows above/below viewport
   });
 
-  // Saves the open row. A saved new row opens the next one, unless `then` takes over (a conversion).
+  // Saves the open row. A saved new row opens the next one. A conversion (`convert`) replaces the
+  // row, and the replacement stays open, new if the row was new.
   const saveEditing = useCallback(
-    (then?: () => void) => {
+    (convert?: () => Entry | undefined) => {
       if (!editingState) return;
       const { original, draft, isNew } = editingState;
       saveDraft(ledger, original, draft);
-      if (original instanceof Transaction && !then) ledger.updatePayeeBudget(original);
+      if (original instanceof Transaction && !convert) ledger.updatePayeeBudget(original);
       setEditingState(null);
-      if (then) then();
-      else if (isNew && draft.date) onRequestNewTransaction?.(draft.date);
+      if (convert) {
+        const replacement = convert();
+        if (replacement) {
+          setFocusedId(replacement.id);
+          setEditingState(editingStateFor(replacement, { isNew, fromConversion: true }));
+        }
+      } else if (isNew && draft.date) onRequestNewTransaction?.(draft.date);
     },
     [editingState, ledger, onRequestNewTransaction]
   );
 
   const cancelEditing = useCallback(() => {
-    if (editingState?.isNew) discardNew(ledger, editingState);
+    if (editingState?.isNew && !editingState.fromConversion) discardNew(ledger, editingState);
     setEditingState(null);
   }, [editingState, ledger]);
 
@@ -376,6 +400,7 @@ export const TransactionsTable = observer(function TransactionsTable({
           return (
             <Form
               transaction={editingState.draft}
+              focusPayee={editingState.fromConversion}
               key={row.id}
               onSave={() => saveEditing()}
               onCancel={cancelEditing}
@@ -403,11 +428,12 @@ export const TransactionsTable = observer(function TransactionsTable({
             <TransferFormRow
               transfer={editingState.draft}
               currentAccountId={currentAccount.id}
+              focusAccount={editingState.fromConversion}
               key={row.id}
               onSave={() => saveEditing()}
               onCancel={cancelEditing}
-              onConvertToTransaction={() =>
-                saveEditing(() => onConvertTransferToTransaction?.(rowData))
+              onConvertToTransaction={(payee) =>
+                saveEditing(() => onConvertTransferToTransaction?.(rowData, payee))
               }
             />
           );

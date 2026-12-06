@@ -25,6 +25,8 @@ interface TransactionFormRowProps {
   onSave: () => void;
   onCancel: () => void;
   onConvertToTransfer?: (accountId: string) => void;
+  /** Focus the payee instead of the date, e.g. after a transfer became this transaction */
+  focusPayee?: boolean;
 }
 
 const rowClasses = "bg-amber-50/50 border-t-2 border-b-2 border-amber-200";
@@ -34,10 +36,12 @@ export const TransactionFormRow = observer(function TransactionFormRow({
   onSave,
   onCancel,
   onConvertToTransfer,
+  focusPayee,
 }: TransactionFormRowProps) {
   const ledger = useLedger().ledger!;
   const posting = transaction.postings[0]!;
   const dateInputRef = React.useRef<HTMLInputElement>(null);
+  const payeeInputRef = React.useRef<HTMLInputElement>(null);
 
   const { handleKeyDown, handleCancel, handleSave } = useTransactionFormKeyboard({
     onSave,
@@ -45,8 +49,10 @@ export const TransactionFormRow = observer(function TransactionFormRow({
     validate: () => (transaction.date ? null : dateInputRef.current),
   });
 
-  React.useEffect(() => {
-    dateInputRef.current?.focus();
+  // A layout effect, so a Tab that converted the row moves on from the new row's field
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  React.useLayoutEffect(() => {
+    (focusPayee ? payeeInputRef : dateInputRef).current?.focus();
   }, []);
 
   // A payee fills in the category it was last used with, unless one is set
@@ -85,6 +91,7 @@ export const TransactionFormRow = observer(function TransactionFormRow({
         </td>
         <td className="pr-2">
           <Combobox
+            ref={payeeInputRef}
             aria-label="Payee"
             placeholder="Payee"
             noun="payee"

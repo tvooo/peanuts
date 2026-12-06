@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Account } from "@/models/Account";
+import { Budget } from "@/models/Budget";
 import { Ledger } from "@/models/Ledger";
+import { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
 import {
@@ -67,9 +69,9 @@ describe("conversions", () => {
     transaction.status = "cleared";
     ledger.transfers.length = 0;
 
-    const undo = transactionToTransfer(ledger, account, transaction, other);
+    const { transfer, undo } = transactionToTransfer(ledger, account, transaction, other);
     expect(ledger.transactions).toHaveLength(0);
-    const transfer = ledger.transfers[0]!;
+    expect(ledger.transfers).toEqual([transfer]);
     expect([transfer.fromAccount, transfer.toAccount, transfer.amount]).toEqual([
       account,
       other,
@@ -89,5 +91,16 @@ describe("conversions", () => {
     expect(ledger.transfers).toHaveLength(0);
     expect(transaction.account).toBe(account);
     expect(transaction.amount).toBe(1000);
+  });
+
+  it("gives a converted transfer the chosen payee and its last category", () => {
+    const { ledger, account, transfer } = setup();
+    const payee = new Payee({ ledger, id: null });
+    const budget = new Budget({ ledger, id: null });
+    ledger.payees.push(payee);
+    ledger.payeeBudgetMap.set(payee.id, budget);
+    const transaction = transferToTransaction(ledger, account, transfer, payee);
+    expect(transaction.payee).toBe(payee);
+    expect(transaction.postings[0]!.budget).toBe(budget);
   });
 });

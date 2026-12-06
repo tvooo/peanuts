@@ -22,6 +22,7 @@ import { ImportStatementModal } from "@/features/import/ImportStatementModal";
 import { applyFilters, emptyFilterState } from "@/lib/filters";
 import { containerClass, surfaceClass } from "@/lib/layout";
 import { cn } from "@/lib/utils";
+import type { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
 import { PageLayout } from "@/PageLayout";
@@ -145,13 +146,14 @@ export const AccountPage = observer(function AccountPage() {
     const other = ledger.accounts.find((a) => a.id === otherId);
     if (!other) return;
     const wasSplit = transaction.isSplit;
-    const undo = transactionToTransfer(ledger, currentAccount, transaction, other);
+    const { transfer, undo } = transactionToTransfer(ledger, currentAccount, transaction, other);
     // A transfer has one category at most: say so when a split's categories are dropped
     if (wasSplit) notify("Converted split to a transfer; its categories were dropped", undo);
+    return transfer;
   };
 
-  const handleConvertTransferToTransaction = (transfer: Transfer) =>
-    transferToTransaction(ledger, currentAccount, transfer);
+  const handleConvertTransferToTransaction = (transfer: Transfer, payee: Payee | null) =>
+    transferToTransaction(ledger, currentAccount, transfer, payee);
 
   const handleToggleSelection = (id: string) => {
     setSelectedIds((prev) => {
