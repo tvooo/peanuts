@@ -6,6 +6,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { FormInput } from "@/components/FormInput";
 import { FormActionButtons } from "@/components/Table";
 import { useTransactionFormKeyboard } from "@/hooks/useTransactionFormKeyboard";
+import type { Payee } from "@/models/Payee";
 import type { Transfer } from "@/models/Transfer";
 import { useLedger } from "@/utils/useLedger";
 import {
@@ -22,7 +23,10 @@ interface TransferFormRowProps {
   currentAccountId: string;
   onSave: () => void;
   onCancel: () => void;
-  onConvertToTransaction?: () => void;
+  /** Choosing a payee in the account field turns the transfer into a transaction */
+  onConvertToTransaction?: (payee: Payee) => void;
+  /** Focus the account instead of the date, e.g. after a transaction became this transfer */
+  focusAccount?: boolean;
 }
 
 const rowClasses = "bg-amber-50/50 border-t-2 border-b-2 border-amber-200";
@@ -33,6 +37,7 @@ export const TransferFormRow = observer(function TransferFormRow({
   onSave,
   onCancel,
   onConvertToTransaction,
+  focusAccount,
 }: TransferFormRowProps) {
   const ledger = useLedger().ledger!;
   const currentAccount = ledger.accounts.find((a) => a.id === currentAccountId) ?? null;
@@ -57,14 +62,16 @@ export const TransferFormRow = observer(function TransferFormRow({
     },
   });
 
-  React.useEffect(() => {
-    dateInputRef.current?.focus();
+  // A layout effect, so a Tab that converted the row moves on from the new row's field
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  React.useLayoutEffect(() => {
+    (focusAccount ? accountInputRef : dateInputRef).current?.focus();
   }, []);
 
   const chooseAccount = (choice: PayeeChoice | null) => {
     if (!choice) return;
     if ("payee" in choice) {
-      onConvertToTransaction?.();
+      onConvertToTransaction?.(choice.payee);
       return;
     }
     if (isFromAccount) transfer.toAccount = choice.account;

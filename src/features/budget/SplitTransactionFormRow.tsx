@@ -91,6 +91,8 @@ interface SplitTransactionFormRowProps {
   onSave: () => void;
   onCancel: () => void;
   onConvertToTransfer?: (accountId: string) => void;
+  /** Focus the payee instead of the date */
+  focusPayee?: boolean;
 }
 
 export const SplitTransactionFormRow = observer(function SplitTransactionFormRow({
@@ -98,9 +100,11 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
   onSave,
   onCancel,
   onConvertToTransfer,
+  focusPayee,
 }: SplitTransactionFormRowProps) {
   const ledger = useLedger().ledger!;
   const dateInputRef = React.useRef<HTMLInputElement>(null);
+  const payeeInputRef = React.useRef<HTMLInputElement>(null);
 
   const { handleKeyDown, handleCancel, handleSave } = useTransactionFormKeyboard({
     onSave,
@@ -108,8 +112,9 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
     validate: () => (transaction.date ? null : dateInputRef.current),
   });
 
-  React.useEffect(() => {
-    dateInputRef.current?.focus();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  React.useLayoutEffect(() => {
+    (focusPayee ? payeeInputRef : dateInputRef).current?.focus();
   }, []);
 
   const choosePayee = (choice: PayeeChoice | null) => {
@@ -134,6 +139,7 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
         </td>
         <td className="py-2 pr-2">
           <Combobox
+            ref={payeeInputRef}
             aria-label="Payee"
             placeholder="Payee"
             noun="payee"
