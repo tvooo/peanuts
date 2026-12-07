@@ -30,6 +30,6 @@ Choosing a payee fills in its last category if the category is empty. Choosing a
 
 ## Saving
 
-Only the date is required. Rows without payee or category are highlighted in the table. New payees and categories are created when the row is saved, reusing an existing one of the same name; new categories have no category group.
+Only the date is required. Rows without payee or category are highlighted in the table. Transactions in a tracking account have no category: it would have no effect on the budget. Their category field, the split option and the payee's remembered category are left out, and they never count as uncategorized. Transfers between a tracking and a budget account still take one. New payees and categories are created when the row is saved, reusing an existing one of the same name; new categories have no category group.
 
 Saving a new row opens the next new row with the same date. "New transaction" scrolls to the new row and shows it even when the filter would hide it. While a changed row is open, it stays open: clicking another row does nothing, and "New transaction" scrolls back to it.

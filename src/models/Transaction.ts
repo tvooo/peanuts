@@ -86,8 +86,14 @@ export class Transaction extends Model {
     return true;
   }
 
+  /** Only budget accounts count categories; in a tracking account they have no effect */
+  get needsCategory(): boolean {
+    return this.account?.type !== "tracking";
+  }
+
   @computed
   get hasMissingCategory(): boolean {
+    if (!this.needsCategory) return false;
     if (this.postings.length === 0) return true;
     return this.postings.some((p) => !p.budget);
   }

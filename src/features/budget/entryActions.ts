@@ -110,7 +110,7 @@ export function transactionToTransfer(
 /**
  * Replaces a transfer with a transaction in `account`, keeping that side's status and import
  * link. With a payee, the transaction gets it, and the payee's last category unless the transfer
- * had one.
+ * had one. In a tracking account the transaction gets no category.
  */
 export function transferToTransaction(
   ledger: Ledger,
@@ -122,7 +122,10 @@ export function transferToTransaction(
     const outgoing = transfer.fromAccount?.id === account.id;
     const posting = new TransactionPosting({ ledger, id: null });
     posting.note = transfer.note;
-    posting.budget = transfer.budget ?? (payee && ledger.getLastBudgetForPayee(payee.id)) ?? null;
+    posting.budget =
+      account.type === "tracking"
+        ? null
+        : (transfer.budget ?? (payee && ledger.getLastBudgetForPayee(payee.id)) ?? null);
     posting.amount = outgoing ? -Math.abs(transfer.amount) : Math.abs(transfer.amount);
 
     const transaction = new Transaction({ ledger, id: null });

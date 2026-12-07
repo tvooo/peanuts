@@ -60,6 +60,7 @@ export const TransactionFormRow = observer(function TransactionFormRow({
   // A payee fills in the category it was last used with, unless one is set
   const setPayee = (payee: Payee | null) => {
     transaction.payee = payee;
+    if (!transaction.needsCategory) return;
     const lastBudget = payee && ledger.getLastBudgetForPayee(payee.id);
     if (lastBudget && !posting.budget) posting.setBudget(lastBudget);
   };
@@ -78,7 +79,10 @@ export const TransactionFormRow = observer(function TransactionFormRow({
 
   return (
     <CellFields value>
-      <tr className={rowClasses} onKeyDown={handleKeyDown}>
+      <tr
+        className={cn(rowClasses, !transaction.needsCategory && "border-b-2")}
+        onKeyDown={handleKeyDown}
+      >
         <td className="p-1 pl-8" />
         <td className="py-2 pr-2">
           <DatePicker
@@ -105,16 +109,19 @@ export const TransactionFormRow = observer(function TransactionFormRow({
           />
         </td>
         <td className="pr-2">
-          <Combobox
-            aria-label="Category"
-            placeholder="Category"
-            noun="category"
-            options={budgetOptions(ledger, { split: true, none: true })}
-            value={posting.budget ? budgetOption(posting.budget) : null}
-            isNew={isNewBudget(ledger, posting.budget)}
-            onChange={chooseBudget}
-            onCreate={(name) => posting.setBudget(newBudget(ledger, name))}
-          />
+          {/* In a tracking account a category would have no effect */}
+          {transaction.needsCategory && (
+            <Combobox
+              aria-label="Category"
+              placeholder="Category"
+              noun="category"
+              options={budgetOptions(ledger, { split: true, none: true })}
+              value={posting.budget ? budgetOption(posting.budget) : null}
+              isNew={isNewBudget(ledger, posting.budget)}
+              onChange={chooseBudget}
+              onCreate={(name) => posting.setBudget(newBudget(ledger, name))}
+            />
+          )}
         </td>
         <td className="pr-2">
           <Input
@@ -136,18 +143,21 @@ export const TransactionFormRow = observer(function TransactionFormRow({
         </td>
       </tr>
 
-      <tr className={cn(rowStyles.formRow, "border-b-2")}>
-        <td colSpan={8} className="py-1 pl-8 pr-2">
-          <button
-            type="button"
-            onClick={() => transaction.addPosting()}
-            className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted transition-colors hover:text-ink"
-          >
-            <Split size={14} />
-            Split Transaction
-          </button>
-        </td>
-      </tr>
+      {/* Splitting divides an amount across categories, which tracking accounts don't use */}
+      {transaction.needsCategory && (
+        <tr className={cn(rowStyles.formRow, "border-b-2")}>
+          <td colSpan={8} className="py-1 pl-8 pr-2">
+            <button
+              type="button"
+              onClick={() => transaction.addPosting()}
+              className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted transition-colors hover:text-ink"
+            >
+              <Split size={14} />
+              Split Transaction
+            </button>
+          </td>
+        </tr>
+      )}
     </CellFields>
   );
 });

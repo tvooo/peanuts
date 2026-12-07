@@ -43,16 +43,18 @@ const PostingRow = observer(function PostingRow({
       {/* Checkbox, date and payee columns */}
       <td colSpan={3} />
       <td className="py-1 pr-2">
-        <Combobox
-          aria-label="Category"
-          placeholder="Category"
-          noun="category"
-          options={budgetOptions(ledger, { none: true })}
-          value={posting.budget ? budgetOption(posting.budget) : null}
-          isNew={isNewBudget(ledger, posting.budget)}
-          onChange={(choice) => posting.setBudget(choice === "split" ? null : choice)}
-          onCreate={(name) => posting.setBudget(newBudget(ledger, name))}
-        />
+        {transaction.needsCategory && (
+          <Combobox
+            aria-label="Category"
+            placeholder="Category"
+            noun="category"
+            options={budgetOptions(ledger, { none: true })}
+            value={posting.budget ? budgetOption(posting.budget) : null}
+            isNew={isNewBudget(ledger, posting.budget)}
+            onChange={(choice) => posting.setBudget(choice === "split" ? null : choice)}
+            onCreate={(name) => posting.setBudget(newBudget(ledger, name))}
+          />
+        )}
       </td>
       <td className="py-1 pr-2">
         <Input

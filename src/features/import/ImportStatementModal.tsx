@@ -95,9 +95,13 @@ function buildReviewRows(ledger: Ledger, account: Account, statement: ParsedStat
     }
     const match = resolvePayee(ledger, row.rawPayee);
     const payee = match?.payee ?? null;
-    // No history for the payee? Money coming in is almost always Inflow.
+    // No history for the payee? Money coming in is almost always Inflow. Tracking accounts don't
+    // use categories.
     const budget =
-      suggestBudget(ledger, payee) ?? (row.amount > 0 ? (ledger.getInflowBudget() ?? null) : null);
+      account.type === "tracking"
+        ? null
+        : (suggestBudget(ledger, payee) ??
+          (row.amount > 0 ? (ledger.getInflowBudget() ?? null) : null));
     return {
       row,
       include: !isAlreadyImported(duplicate),
@@ -225,7 +229,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
         const posting = new TransactionPosting({ ledger, id: null });
         posting.amount = row.amount;
         posting.note = row.memo;
-        posting.budget = addBudget(ledger, reviewRow.budget);
+        posting.budget = account.type === "tracking" ? null : addBudget(ledger, reviewRow.budget);
         ledger.transactionPostings.push(posting);
 
         const transaction = new Transaction({ ledger, id: null });
@@ -299,9 +303,11 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                 const dimmed = alreadyImported || !reviewRow.include;
                 const matchedManually =
                   duplicate?.kind === "manual" || duplicate?.kind === "manual-transfer";
-                // Same-type transfers never carry a category
-                const needsCategory =
-                  !reviewRow.transferAccount || reviewRow.transferAccount.type !== account.type;
+                // Only money crossing between budget and tracking accounts, or transactions in a
+                // budget account, carry a category
+                const needsCategory = reviewRow.transferAccount
+                  ? reviewRow.transferAccount.type !== account.type
+                  : account.type === "budget";
                 return (
                   <tr
                     key={row.importId}
@@ -363,7 +369,10 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                                 payee,
                                 transferAccount: null,
                                 // Refresh the category suggestion unless already set
-                                budget: reviewRow.budget ?? suggestBudget(ledger, payee),
+                                budget:
+                                  account.type === "tracking"
+                                    ? null
+                                    : (reviewRow.budget ?? suggestBudget(ledger, payee)),
                               });
                             }
                           }}
@@ -380,7 +389,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                       )}
                     </td>
                     <td className="py-2 pr-4">
-                      {duplicate === null && !needsCategory && (
+                      {duplicate === null && !needsCategory && reviewRow.transferAccount && (
                         <div className="flex items-center gap-1.5 h-9 text-ink-muted italic">
                           <ArrowLeftRight size={12} />
                           Transfer

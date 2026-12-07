@@ -116,3 +116,52 @@ describe("assignments", () => {
     expect(ledger.budgetAssignedForMonth(rent, month)).toBe(2000);
   });
 });
+
+describe("categories in tracking accounts", () => {
+  function setup() {
+    const ledger = new Ledger();
+    const checking = new Account({ ledger, id: null });
+    const mortgage = new Account({ ledger, id: null });
+    mortgage.type = "tracking";
+    ledger.accounts.push(checking, mortgage);
+    const budget = new Budget({ ledger, id: null });
+    ledger._budgets.push(budget);
+    return { ledger, checking, mortgage, budget, bank: addPayee(ledger, "Bank") };
+  }
+
+  it("are not needed, so a missing one is no issue", () => {
+    const { ledger, checking, mortgage, bank } = setup();
+    const repayment = addTransaction(ledger, mortgage, {
+      date: new Date(2025, 0, 1),
+      amount: 150000,
+      payee: bank,
+    });
+    const fee = addTransaction(ledger, checking, {
+      date: new Date(2025, 0, 1),
+      amount: -500,
+      payee: bank,
+    });
+    expect(repayment.hasMissingCategory).toBe(false);
+    expect(repayment.isIncomplete).toBe(false);
+    expect(mortgage.uncategorizedTransactionCount).toBe(0);
+    expect(fee.hasMissingCategory).toBe(true);
+  });
+
+  it("are not remembered for the payee", () => {
+    const { ledger, checking, mortgage, budget, bank } = setup();
+    addTransaction(ledger, checking, {
+      date: new Date(2025, 0, 1),
+      amount: -500,
+      payee: bank,
+      budget,
+    });
+    addTransaction(ledger, mortgage, {
+      date: new Date(2025, 0, 2),
+      amount: 150000,
+      payee: bank,
+      budget: ledger.getInflowBudget() ?? new Budget({ ledger, id: null }),
+    });
+    ledger.buildPayeeBudgetMap();
+    expect(ledger.getLastBudgetForPayee(bank.id)).toBe(budget);
+  });
+});
