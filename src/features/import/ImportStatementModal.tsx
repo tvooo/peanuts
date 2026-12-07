@@ -3,9 +3,11 @@ import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { Combobox, type ComboboxOption } from "@/components/Combobox";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -244,7 +246,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
 
   return (
     <Dialog open={!!statement} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-6xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-6xl">
         <DialogHeader>
           <DialogTitle>Import transactions</DialogTitle>
           <DialogDescription>
@@ -254,14 +256,14 @@ export const ImportStatementModal = observer(function ImportStatementModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto min-h-0 -mx-6 px-6">
+        <DialogBody className="px-0 pb-0">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-white z-10">
-              <tr className="text-left text-muted-foreground border-b">
-                <th className="py-2 pr-2 font-medium w-8">
+            <thead className="sticky top-0 z-10 bg-surface">
+              <tr className="border-y border-line bg-ground/50 text-left text-ink-muted">
+                <th className="w-14 py-2 pr-2 pl-6">
                   <input
                     type="checkbox"
-                    className="rounded"
+                    className="size-4 accent-selection"
                     checked={included.length === rows.length && rows.length > 0}
                     onChange={(e) =>
                       setRows((prev) =>
@@ -273,11 +275,21 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                     }
                   />
                 </th>
-                <th className="py-2 pr-4 font-medium w-24">Date</th>
-                <th className="py-2 pr-4 font-medium">Statement</th>
-                <th className="py-2 pr-4 font-medium w-48">Payee</th>
-                <th className="py-2 pr-4 font-medium w-48">Category</th>
-                <th className="py-2 pr-2 font-medium text-right w-28">Amount</th>
+                <th className="w-28 py-2 pr-4 text-xs font-semibold uppercase tracking-wide">
+                  Date
+                </th>
+                <th className="py-2 pr-4 text-xs font-semibold uppercase tracking-wide">
+                  Statement
+                </th>
+                <th className="w-56 py-2 pr-4 text-xs font-semibold uppercase tracking-wide">
+                  Payee
+                </th>
+                <th className="w-56 py-2 pr-4 text-xs font-semibold uppercase tracking-wide">
+                  Category
+                </th>
+                <th className="w-32 py-2 pr-6 text-right text-xs font-semibold uppercase tracking-wide">
+                  Amount
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -293,12 +305,12 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                 return (
                   <tr
                     key={row.importId}
-                    className={`border-b align-top ${dimmed ? "opacity-50" : ""}`}
+                    className={`border-b border-line align-top ${dimmed ? "opacity-50" : ""}`}
                   >
-                    <td className="py-2 pr-2">
+                    <td className="py-2 pr-2 pl-6">
                       <input
                         type="checkbox"
-                        className="rounded"
+                        className="size-4 accent-selection"
                         checked={reviewRow.include}
                         disabled={alreadyImported}
                         onChange={(e) => updateRow(index, { include: e.target.checked })}
@@ -310,25 +322,22 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                     <td className="py-2 pr-4">
                       <div className="font-medium">{row.rawPayee || "—"}</div>
                       {row.memo && (
-                        <div
-                          className="text-xs text-muted-foreground line-clamp-2"
-                          title={row.memo}
-                        >
+                        <div className="text-xs text-ink-muted line-clamp-2" title={row.memo}>
                           {row.memo}
                         </div>
                       )}
                       {alreadyImported && (
-                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-xs font-medium">
+                        <Badge className="mt-1">
                           Already imported
                           {duplicate?.kind === "imported-transfer" && " as a transfer"}
-                        </span>
+                        </Badge>
                       )}
                       {matchedManually && (
-                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-xs font-medium">
+                        <Badge tone="issue" className="mt-1 whitespace-normal">
                           Matches existing{" "}
                           {duplicate?.kind === "manual-transfer" ? "transfer" : "entry"} — will be
                           marked cleared
-                        </span>
+                        </Badge>
                       )}
                     </td>
                     <td className="py-2 pr-4">
@@ -372,7 +381,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                     </td>
                     <td className="py-2 pr-4">
                       {duplicate === null && !needsCategory && (
-                        <div className="flex items-center gap-1.5 h-9 text-muted-foreground italic">
+                        <div className="flex items-center gap-1.5 h-9 text-ink-muted italic">
                           <ArrowLeftRight size={12} />
                           Transfer
                         </div>
@@ -393,8 +402,8 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                       )}
                     </td>
                     <td
-                      className={`py-2 pr-2 text-right whitespace-nowrap font-mono tabular-nums ${
-                        row.amount >= 0 ? "text-green-700" : ""
+                      className={`py-2 pr-6 text-right whitespace-nowrap tabular-nums ${
+                        row.amount >= 0 ? "text-positive-ink" : ""
                       }`}
                     >
                       {formatCurrency(row.amount)}
@@ -404,24 +413,20 @@ export const ImportStatementModal = observer(function ImportStatementModal({
               })}
             </tbody>
           </table>
-        </div>
+        </DialogBody>
 
-        <DialogFooter className="flex items-center !justify-between border-t pt-4">
-          <div className="text-sm text-muted-foreground">
+        <DialogFooter>
+          <div className="mr-auto text-sm text-ink-muted">
             {newCount} new
             {transferCount > 0 && <> ({transferCount} as transfers)</>}
             {matchedCount > 0 && <> · {matchedCount} matched to existing entries</>}
             {skippedCount > 0 && <> · {skippedCount} skipped</>}
             {newPayeeCount > 0 && <> · {newPayeeCount} new payees will be created</>}
           </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={handleImport} disabled={included.length === 0}>
-              Import {included.length} transaction{included.length === 1 ? "" : "s"}
-            </Button>
-          </div>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={handleImport} disabled={included.length === 0}>
+            Import {included.length} transaction{included.length === 1 ? "" : "s"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

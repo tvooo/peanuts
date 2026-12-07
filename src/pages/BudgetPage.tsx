@@ -1,18 +1,17 @@
 "use client";
 
 import { addMonths, isSameMonth, startOfMonth, subMonths } from "date-fns";
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { FilterBar } from "@/components/FilterBar";
+import { PageHeader, PageToolbar } from "@/components/Page";
 import { Button } from "@/components/ui/button";
 import { AddBudgetModal } from "@/features/budget/AddBudgetModal";
 import { AvailableToBudgetPopover } from "@/features/budget/AvailableToBudgetPopover";
 import { BudgetTable } from "@/features/budget/BudgetTable";
 import { budgetFilters } from "@/features/budget/budgetFilters";
 import { emptyFilterState } from "@/lib/filters";
-import { containerClass, surfaceClass } from "@/lib/layout";
-import { cn } from "@/lib/utils";
 import { PageLayout } from "@/PageLayout";
 import { formatMonth } from "@/utils/formatting";
 import { useLedger } from "@/utils/useLedger";
@@ -36,55 +35,49 @@ export default function BudgetPage() {
 
   return (
     <PageLayout>
-      <div className="flex flex-col h-full">
-        {/* Fixed header - Month navigation and budget summary */}
-        <div className={cn(containerClass, "flex justify-between items-center py-4 shrink-0")}>
-          <div className="flex justify-around items-center gap-2">
+      <PageHeader
+        title={formatMonth(currentMonth)}
+        badges={
+          <div className="flex items-center gap-1">
             <Button
-              size="icon"
-              variant="secondary"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Previous month"
               onClick={() => setCurrentMonth(startOfMonth(subMonths(currentMonth, 1)))}
             >
               <ChevronLeft />
             </Button>
-            <div>{formatMonth(currentMonth)}</div>
             <Button
-              size="icon"
-              variant="secondary"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Next month"
               onClick={() => setCurrentMonth(startOfMonth(addMonths(currentMonth, 1)))}
             >
               <ChevronRight />
             </Button>
             {!isSameMonth(new Date(), currentMonth) && (
-              <Button
-                onClick={() => setCurrentMonth(startOfMonth(new Date()))}
-                size="icon"
-                variant="secondary"
-              >
-                <Calendar />
+              <Button size="sm" onClick={() => setCurrentMonth(startOfMonth(new Date()))}>
+                Today
               </Button>
             )}
           </div>
-          <AvailableToBudgetPopover currentMonth={currentMonth} ledger={ledger} />
-        </div>
+        }
+        actions={<AddBudgetModal />}
+      >
+        <AvailableToBudgetPopover currentMonth={currentMonth} ledger={ledger} />
+      </PageHeader>
 
-        {/* Fixed header - Filters and actions */}
-        <div className={cn(containerClass, "flex justify-between items-center pb-4 shrink-0")}>
-          <FilterBar
-            spec={budgetFilters(ledger, currentMonth)}
-            state={filters}
-            onChange={setFilters}
-            placeholder="Filter envelopes..."
-          />
-          <AddBudgetModal />
-        </div>
+      <PageToolbar>
+        <FilterBar
+          spec={budgetFilters(ledger, currentMonth)}
+          state={filters}
+          onChange={setFilters}
+          placeholder="Filter envelopes…"
+        />
+      </PageToolbar>
 
-        {/* Table container */}
-        <div className={cn(containerClass, "flex-1 min-h-0 pb-6")}>
-          <div className={cn(surfaceClass, "h-full overflow-hidden")}>
-            <BudgetTable currentMonth={currentMonth} ledger={ledger} filters={filters} />
-          </div>
-        </div>
+      <div className="min-h-0 flex-1">
+        <BudgetTable currentMonth={currentMonth} ledger={ledger} filters={filters} />
       </div>
     </PageLayout>
   );

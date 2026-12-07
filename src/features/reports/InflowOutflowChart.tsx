@@ -4,7 +4,14 @@ import { observer } from "mobx-react-lite";
 import { useEffect, useMemo, useRef } from "react";
 import type { Ledger } from "@/models/Ledger";
 import { formatCurrency } from "@/utils/formatting";
-import { chartColors, drawTooltip, tidyAxis, tidyCurrencyAxis, topRoundedRect } from "./chartStyle";
+import {
+  chartColors,
+  currencyTick,
+  drawTooltip,
+  tidyAxis,
+  tidyCurrencyAxis,
+  topRoundedRect,
+} from "./chartStyle";
 
 interface InflowOutflowChartProps {
   ledger: Ledger;
@@ -94,10 +101,7 @@ export const InflowOutflowChart = observer(function InflowOutflowChart({
 
     // Create axes
     const xAxis = d3.axisBottom(xScale);
-    const yAxis = d3
-      .axisLeft(yScale)
-      .ticks(6)
-      .tickFormat((d) => formatCurrency(d.valueOf()));
+    const yAxis = d3.axisLeft(yScale).ticks(6).tickFormat(currencyTick);
 
     // Add grid lines first so bars sit on top
     svg
@@ -181,7 +185,7 @@ export const InflowOutflowChart = observer(function InflowOutflowChart({
   }, [data]);
 
   return (
-    <div className="rounded-xl border bg-card p-5 shadow-sm">
+    <div className="rounded-2xl border border-line bg-surface p-5">
       <h3 className="mb-4 text-base font-semibold">Inflow / Outflow</h3>
       <svg ref={svgRef} className="w-full"></svg>
     </div>

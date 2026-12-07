@@ -1,8 +1,11 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
+import { ChoiceGroup } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -64,7 +67,7 @@ export const MergePayeesModal = observer(function MergePayeesModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Merge payees</DialogTitle>
           <DialogDescription>
@@ -73,35 +76,28 @@ export const MergePayeesModal = observer(function MergePayeesModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-1 py-2">
-          {payees.map((payee) => {
-            const count = counts.get(payee.id) ?? 0;
-            return (
-              <label
-                key={payee.id}
-                className="flex items-center gap-3 p-2 rounded-md hover:bg-muted cursor-pointer"
-              >
-                <input
-                  type="radio"
-                  name="merge-target"
-                  checked={payee.id === targetId}
-                  onChange={() => setTargetId(payee.id)}
-                />
-                <span className="flex-1 text-sm">{payee.name}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {count} {count === 1 ? "transaction" : "transactions"}
-                </span>
-              </label>
-            );
-          })}
-        </div>
+        <DialogBody>
+          <ChoiceGroup
+            name="merge-target"
+            value={targetId}
+            onChange={setTargetId}
+            choices={payees.map((payee) => {
+              const count = counts.get(payee.id) ?? 0;
+              return {
+                value: payee.id,
+                label: payee.name,
+                aside: `${count} ${count === 1 ? "transaction" : "transactions"}`,
+              };
+            })}
+          />
+        </DialogBody>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={confirm} disabled={!target}>
-            Merge into &quot;{target?.name}&quot;
+          <DialogClose asChild>
+            <Button>Cancel</Button>
+          </DialogClose>
+          <Button variant="primary" onClick={confirm} disabled={!target}>
+            Merge into “{target?.name}”
           </Button>
         </DialogFooter>
       </DialogContent>

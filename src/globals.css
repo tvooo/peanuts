@@ -1,201 +1,56 @@
 @import "tailwindcss";
+@import "@fontsource-variable/figtree";
 @plugin "tailwindcss-animate";
 
-@font-face {
-  font-family: Inter;
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("./fonts/InterVariable.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: Inter;
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("./fonts/InterVariable-Italic.woff2") format("woff2");
-}
-
-@custom-variant dark (&:is(.dark *));
-
-/*
- * Reset Tailwind's default colour palette and re-declare only the named shades
- * actually used in the app (audited across src/). Values are copied verbatim from
- * tailwindcss/theme.css so existing utilities render identically. The warm-leaning
- * neutrals (stone) and amber/green/red accents fit the Cushion aesthetic. Semantic
- * tokens (background, card, primary, …) are mapped separately in `@theme inline` below.
- */
+/* See docs/design-system.md. Only these colours exist; Tailwind's palette is removed. */
 @theme {
   --color-*: initial;
-
-  --color-white: #fff;
-  --color-black: #000;
   --color-transparent: transparent;
   --color-current: currentColor;
+  --color-white: #fff;
+  --color-black: #000;
 
-  /* neutral – cool grey (re-tinted from warm stone to match the cool theme,
-     so the many existing `stone-*` utilities read cool without touching call sites) */
-  --color-stone-50: oklch(98.5% 0.002 247);
-  --color-stone-100: oklch(96.8% 0.003 247);
-  --color-stone-200: oklch(92.2% 0.004 250);
-  --color-stone-300: oklch(87% 0.006 250);
-  --color-stone-400: oklch(70.8% 0.012 256);
-  --color-stone-500: oklch(55.3% 0.014 257);
-  --color-stone-600: oklch(45% 0.014 257);
-  --color-stone-700: oklch(37.2% 0.013 257);
-  --color-stone-900: oklch(21% 0.012 260);
+  --color-ground: #f7f6f2;
+  --color-surface: #fff;
+  --color-subtle: #f3f1ec;
+  --color-line: #e7e5df;
+  --color-line-strong: #d9d6ce;
+  --color-ink: #23262b;
+  --color-ink-muted: #676c73;
+  --color-ink-faint: #a3a7ad;
 
-  /* warning / uncategorised */
-  --color-amber-50: oklch(98.7% 0.022 95.277);
-  --color-amber-200: oklch(92.4% 0.12 95.746);
-  --color-amber-400: oklch(82.8% 0.189 84.429);
-  --color-amber-500: oklch(76.9% 0.188 70.08);
-  --color-amber-600: oklch(66.6% 0.179 58.318);
+  --color-positive-soft: #d5f2e1;
+  --color-positive: #2f9e66;
+  --color-positive-ink: #16603c;
 
-  /* positive amounts / brand mark */
-  --color-green-500: oklch(72.3% 0.219 149.579);
-  --color-green-600: oklch(62.7% 0.194 149.214);
-  --color-green-700: oklch(52.7% 0.154 150.069);
+  --color-negative-soft: #fbdada;
+  --color-negative: #d9473f;
+  --color-negative-ink: #9b2620;
 
-  /* negative amounts */
-  --color-red-500: oklch(63.7% 0.237 25.331);
-  --color-red-600: oklch(57.7% 0.245 27.325);
+  --color-selection-soft: #e1ebfb;
+  --color-selection: #3e78d6;
+  --color-selection-ink: #1d4e9e;
 
-  /* incidental accents */
-  --color-orange-500: oklch(70.5% 0.213 47.604);
-  --color-orange-600: oklch(64.6% 0.222 41.116);
-  --color-blue-50: oklch(97% 0.014 254.604);
-  --color-slate-50: oklch(98.4% 0.003 247.858);
-  --color-slate-100: oklch(96.8% 0.007 247.896);
-  --color-slate-600: oklch(44.6% 0.043 257.281);
-  --color-lime-50: oklch(98.6% 0.031 120.757);
-  --color-lime-700: oklch(53.2% 0.157 131.589);
-  --color-emerald-700: oklch(50.8% 0.118 165.612);
-}
+  --color-issue-soft: #fcebcb;
+  --color-issue: #e89b1c;
+  --color-issue-ink: #8a5300;
 
-/*
- * Cushion-inspired light theme: clean and cool, not warm/sandy. A very light
- * cool-grey page background, white cards, near-black cool text, a fresh green
- * brand accent, and neutral grey borders/hovers. Dark mode is left functional
- * but untuned for this pass.
- */
-:root {
-  --background: oklch(0.968 0.004 247); /* light cool grey page */
-  --foreground: oklch(0.22 0.012 260); /* near-black, cool */
-  --card: oklch(1 0 0); /* white panels */
-  --card-foreground: oklch(0.22 0.012 260);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.012 260);
-  --primary: oklch(0.66 0.16 145); /* Cushion green */
-  --primary-foreground: oklch(0.99 0.005 145);
-  --secondary: oklch(0.96 0.004 247); /* subtle cool grey */
-  --secondary-foreground: oklch(0.28 0.012 260);
-  --muted: oklch(0.96 0.004 247);
-  --muted-foreground: oklch(0.52 0.014 258);
-  --accent: oklch(0.95 0.005 247); /* neutral hover */
-  --accent-foreground: oklch(0.28 0.012 260);
-  --destructive: oklch(0.58 0.22 27); /* red */
-  --destructive-foreground: oklch(0.99 0.005 145);
-  --border: oklch(0.915 0.005 250); /* cool grey hairline */
-  --input: oklch(0.915 0.005 250);
-  --ring: oklch(0.66 0.16 145);
-  /* Cushion-style chart palette: green, teal, blue, orange, purple */
-  --chart-1: oklch(0.66 0.16 145);
-  --chart-2: oklch(0.64 0.1 195);
-  --chart-3: oklch(0.6 0.14 250);
-  --chart-4: oklch(0.71 0.16 55);
-  --chart-5: oklch(0.55 0.16 300);
-  --radius: 0.625rem;
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.22 0.012 260);
-  --sidebar-primary: oklch(0.66 0.16 145);
-  --sidebar-primary-foreground: oklch(0.99 0.005 145);
-  --sidebar-accent: oklch(0.96 0.004 247);
-  --sidebar-accent-foreground: oklch(0.28 0.012 260);
-  --sidebar-border: oklch(0.915 0.005 250);
-  --sidebar-ring: oklch(0.66 0.16 145);
-}
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.145 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.269 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
-}
+  --radius-sm: 7px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 16px;
+  --radius-2xl: 18px;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  --shadow-float: 0 8px 24px rgb(35 38 43 / 0.1), 0 1px 3px rgb(35 38 43 / 0.06);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-line outline-selection;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-ground font-sans text-ink antialiased;
   }
 }

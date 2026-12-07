@@ -4,7 +4,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { formatGermanDate, parseGermanDate } from "@/utils/dateUtils";
-import { focusNextField, inputClass } from "./fields";
+import { focusNextField, useFieldClass } from "./fields";
 
 interface DatePickerProps {
   value: Date | null;
@@ -100,6 +100,8 @@ function DatePickerInner(
     }
   };
 
+  const fieldClass = useFieldClass();
+
   return (
     <Popover open={open} onOpenChange={(o) => !o && setOpen(false)}>
       <PopoverAnchor asChild>
@@ -113,7 +115,7 @@ function DatePickerInner(
           aria-expanded={open}
           autoComplete="off"
           placeholder="dd.mm.yyyy"
-          className={cn(inputClass, className)}
+          className={cn(fieldClass, className)}
           value={editing ? editing.text : value ? formatGermanDate(value) : ""}
           onFocus={(e) => {
             show(value, false);

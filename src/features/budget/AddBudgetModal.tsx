@@ -1,9 +1,13 @@
+import { Plus } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
+import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -17,153 +21,95 @@ import { useLedger } from "@/utils/useLedger";
 
 export const AddBudgetModal = observer(function AddBudgetModal() {
   const { ledger } = useLedger();
-  const [newEnvelope, setNewEnvelope] = useState<Budget | null>(null);
+  const [dialog, setDialog] = useState<"envelope" | "group" | null>(null);
   const [name, setName] = useState("");
-  const [group, setGroup] = useState(ledger?.budgetCategories[0] ?? null);
+  const [group, setGroup] = useState<BudgetCategory | null>(null);
 
-  const [newGroupOpen, setNewGroupOpen] = useState(false);
-  const [groupName, setGroupName] = useState("");
+  const open = (kind: "envelope" | "group") => {
+    setName("");
+    setGroup(ledger?.budgetCategories[0] ?? null);
+    setDialog(kind);
+  };
+
+  const create = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!ledger || !trimmed) return;
+    runInAction(() => {
+      if (dialog === "envelope") {
+        const budget = new Budget({ ledger, id: null });
+        budget.name = trimmed;
+        budget.budgetCategory = group;
+        ledger.addBudget(budget);
+      } else {
+        const category = new BudgetCategory({ ledger, id: null });
+        category.name = trimmed;
+        ledger.addBudgetCategory(category);
+      }
+    });
+    setDialog(null);
+  };
 
   return (
     <>
-      {/* New Envelope dialog */}
-      <Dialog open={!!newEnvelope} onOpenChange={() => setNewEnvelope(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New Budget Envelope</DialogTitle>
-            <DialogDescription>Create a new budget envelope.</DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <label htmlFor="name" className="text-right">
-                Budget name
-              </label>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="col-span-3"
-                placeholder="Car repair"
-              />
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <label htmlFor="username" className="text-right">
-                Group
-              </label>
-              <NativeSelect
-                className="col-span-3"
-                value={group?.id ?? ""}
-                onChange={(e) => {
-                  if (e.target.value === "") {
-                    setGroup(null);
-                  } else {
-                    const budgetCategory = ledger!.getBudgetCategoryByID(e.target.value);
-                    if (budgetCategory) {
-                      setGroup(budgetCategory);
+      <Dialog open={dialog !== null} onOpenChange={(isOpen) => !isOpen && setDialog(null)}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={create} className="contents">
+            <DialogHeader>
+              <DialogTitle>{dialog === "envelope" ? "New envelope" : "New group"}</DialogTitle>
+              <DialogDescription>
+                {dialog === "envelope"
+                  ? "An envelope holds money for one purpose."
+                  : "Groups keep related envelopes together."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <Field label="Name">
+                <Input
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={dialog === "envelope" ? "Car repair" : "Bills"}
+                />
+              </Field>
+              {dialog === "envelope" && (
+                <Field label="Group">
+                  <NativeSelect
+                    value={group?.id ?? ""}
+                    onChange={(e) =>
+                      setGroup(ledger?.getBudgetCategoryByID(e.target.value) ?? null)
                     }
-                  }
-                }}
-              >
-                <option value="">Uncategorized</option>
-                {ledger!.budgetCategories.map((budgetCategory) => (
-                  <option key={budgetCategory.id} value={budgetCategory.id}>
-                    {budgetCategory.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="submit"
-              onClick={() => {
-                runInAction(() => {
-                  newEnvelope!.name = name;
-                  newEnvelope!.budgetCategory = group;
-                  ledger!.addBudget(newEnvelope!);
-                  setNewEnvelope(null);
-                });
-              }}
-            >
-              Confirm
-            </Button>
-          </DialogFooter>
+                  >
+                    <option value="">No group</option>
+                    {ledger?.budgetCategories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              )}
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button">Cancel</Button>
+              </DialogClose>
+              <Button variant="primary" type="submit" disabled={!name.trim()}>
+                Create {dialog === "envelope" ? "envelope" : "group"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
-      {/* New Group dialog */}
-      <Dialog open={newGroupOpen} onOpenChange={setNewGroupOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New Group</DialogTitle>
-            <DialogDescription>Create a new budget category group.</DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <label htmlFor="group-name" className="text-right">
-                Group name
-              </label>
-              <Input
-                id="group-name"
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                className="col-span-3"
-                placeholder="Bills"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && groupName.trim()) {
-                    runInAction(() => {
-                      const category = new BudgetCategory({ ledger: ledger!, id: null });
-                      category.name = groupName.trim();
-                      ledger!.addBudgetCategory(category);
-                      setGroupName("");
-                      setNewGroupOpen(false);
-                    });
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="submit"
-              disabled={!groupName.trim()}
-              onClick={() => {
-                runInAction(() => {
-                  const category = new BudgetCategory({ ledger: ledger!, id: null });
-                  category.name = groupName.trim();
-                  ledger!.addBudgetCategory(category);
-                  setGroupName("");
-                  setNewGroupOpen(false);
-                });
-              }}
-            >
-              Confirm
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <div className="flex gap-2">
-        <Button
-          variant="outline"
-          onClick={() => {
-            setGroupName("");
-            setNewGroupOpen(true);
-          }}
-        >
-          New Group
-        </Button>
-        <Button
-          onClick={() => {
-            setNewEnvelope(new Budget({ ledger: ledger!, id: null }));
-          }}
-        >
-          New Envelope
-        </Button>
-      </div>
+      <Button onClick={() => open("group")}>
+        <Plus />
+        New group
+      </Button>
+      <Button onClick={() => open("envelope")}>
+        <Plus />
+        New envelope
+      </Button>
     </>
   );
 });

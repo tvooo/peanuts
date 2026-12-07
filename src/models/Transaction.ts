@@ -92,6 +92,11 @@ export class Transaction extends Model {
     return this.postings.some((p) => !p.budget);
   }
 
+  /** Nothing entered yet, like a row just opened with "New transaction" */
+  get isBlank(): boolean {
+    return !this.payee && this.postings.every((p) => !p.budget && !p.amount && !p.note);
+  }
+
   /** Missing a payee or a category: highlighted, and found by the "Incomplete" filter */
   get isIncomplete(): boolean {
     return !this.payee || this.hasMissingCategory;

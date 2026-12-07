@@ -111,7 +111,7 @@ export const TransactionRow = observer(function TransactionRow({
           {transaction.payee?.name}
         </td>
         <td className={twJoin("cursor-pointer truncate", rowStyles.cellBase)} onClick={handleClick}>
-          <div className="flex items-center gap-1.5 text-stone-600">
+          <div className="flex items-center gap-1.5 text-ink-muted">
             <ChevronRight size={14} className="shrink-0" />
             <span className="truncate">Split ({transaction.postings.length})</span>
           </div>
@@ -133,7 +133,7 @@ export const TransactionRow = observer(function TransactionRow({
 
   // Split transaction - expanded (returns multiple rows)
   const expandedRowClasses = twJoin(
-    "hover:bg-stone-100",
+    "hover:bg-subtle",
     transaction.isFuture && rowStyles.futureRow,
     transaction.isIncomplete && rowStyles.missingCategory,
     selectedIds?.has(transaction.id) && rowStyles.selectedRow,
@@ -165,7 +165,7 @@ export const TransactionRow = observer(function TransactionRow({
         </td>
         <td className={twJoin("cursor-pointer truncate", rowStyles.cellBase)} onClick={onClick}>
           <div
-            className="flex items-center gap-1.5 text-stone-600"
+            className="flex items-center gap-1.5 text-ink-muted"
             onClick={(e) => {
               e.stopPropagation();
               onToggleExpand?.(transaction.id);
@@ -188,9 +188,9 @@ export const TransactionRow = observer(function TransactionRow({
       {/* Sub-rows for each posting */}
       {transaction.postings.map((posting, index) => {
         const subRowClasses = twJoin(
-          "bg-stone-50/50",
-          index === transaction.postings.length - 1 && "border-b border-stone-200",
-          transaction.isFuture && "text-stone-400"
+          "bg-subtle",
+          index === transaction.postings.length - 1 && "border-b border-line",
+          transaction.isFuture && "text-ink-faint"
         );
 
         return (
@@ -198,7 +198,7 @@ export const TransactionRow = observer(function TransactionRow({
             <td className="p-1 pl-8" onClick={onClick} />
             <td className="py-1 px-3 pr-2" onClick={onClick} />
             <td className="py-1 px-3 pr-2 pl-8" onClick={onClick}>
-              <div className="flex items-center gap-2 text-stone-500 text-sm">
+              <div className="flex items-center gap-2 text-ink-muted text-sm">
                 <span>{index === transaction.postings.length - 1 ? "└─" : "├─"}</span>
               </div>
             </td>
@@ -210,7 +210,7 @@ export const TransactionRow = observer(function TransactionRow({
                 {posting.budget?.isToBeBudgeted ? "Inflow" : posting.budget?.name}
               </BudgetCell>
             </td>
-            <td className="py-1 px-3 pr-2 text-sm text-stone-600 truncate" onClick={onClick}>
+            <td className="py-1 px-3 pr-2 text-sm text-ink-muted truncate" onClick={onClick}>
               {posting.note}
             </td>
             <OutInAmountCells amount={posting.amount} highlightPositiveAmount onClick={onClick} />

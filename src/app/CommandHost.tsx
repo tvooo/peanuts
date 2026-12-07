@@ -121,7 +121,7 @@ export const CommandHost = observer(function CommandHost() {
     <>
       <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
         <DialogContent
-          className="overflow-hidden p-0 shadow-lg"
+          className="overflow-hidden p-0"
           // A command may focus something (e.g. Edit); closing must not take focus back
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
@@ -139,7 +139,7 @@ export const CommandHost = observer(function CommandHost() {
                       <CommandItem
                         key={command.id}
                         value={`${command.label} ${command.id}`}
-                        className={command.destructive ? "text-destructive" : undefined}
+                        className={command.destructive ? "text-negative-ink" : undefined}
                         onSelect={() => {
                           setPaletteOpen(false);
                           command.run();
@@ -170,22 +170,22 @@ const ToastView = observer(function ToastView() {
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-stone-800 py-2 pr-2 pl-4 text-sm text-white shadow-lg"
+      className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-ink py-2 pr-2 pl-4 text-sm text-surface shadow-float"
     >
       {toast.text}
       {toast.undo && (
         <button
           type="button"
-          className="rounded px-2 py-0.5 font-medium text-amber-300 hover:bg-white/10"
+          className="rounded-md px-2 py-0.5 font-semibold text-selection-soft hover:bg-surface/10"
           onClick={undoLast}
         >
-          Undo <span className="text-stone-400">{keyLabel("mod+z")}</span>
+          Undo <span className="text-ink-faint">{keyLabel("mod+z")}</span>
         </button>
       )}
       <button
         type="button"
         aria-label="Dismiss"
-        className="rounded p-1 text-stone-400 hover:bg-white/10 hover:text-white"
+        className="rounded-md p-1 text-ink-faint hover:bg-surface/10 hover:text-surface"
         onClick={dismissToast}
       >
         <X size={14} />

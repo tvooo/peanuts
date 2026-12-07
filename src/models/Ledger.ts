@@ -562,6 +562,17 @@ export class Ledger {
   }
 
   /**
+   * Money left to assign in a month: what "To be budgeted" holds, less what later months
+   * have assigned beyond their own income.
+   */
+  availableToBudget(date: Date): Balance {
+    const inflowBudget = this.getInflowBudget();
+    if (!inflowBudget) return 0;
+    const futureNet = this.inflowAfterMonth(date) - this.assignedAfterMonth(date);
+    return this.budgetAvailableForMonth(inflowBudget, date) - Math.max(0, -futureNet);
+  }
+
+  /**
    * Returns total inflow (income) for months after the given month.
    * This is activity on the "To Be Budgeted" budget after the given month.
    */

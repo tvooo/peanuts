@@ -99,9 +99,9 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
             <>
               <div className="space-y-2">
                 <h4 className="font-medium text-sm">Cover overspending</h4>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-ink-muted">
                   <Currency amount={overspentAmount} /> needed for{" "}
-                  <span className="font-medium text-foreground">{sourceBudget.name}</span>
+                  <span className="font-medium text-ink">{sourceBudget.name}</span>
                 </p>
               </div>
 
@@ -115,7 +115,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
                   autoFocus
                 />
                 {selectedBudget && coverAmount < overspentAmount && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-ink-muted">
                     {coverAmount > 0 ? (
                       <>
                         Only <Currency amount={coverAmount} /> available here —{" "}
@@ -129,6 +129,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
               </div>
 
               <Button
+                variant="primary"
                 type="submit"
                 className="w-full"
                 disabled={!selectedBudget || coverAmount <= 0}
@@ -146,7 +147,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
             <>
               <div className="space-y-2">
                 <h4 className="font-medium text-sm">Move money from</h4>
-                <p className="text-sm text-muted-foreground truncate">{sourceBudget.name}</p>
+                <p className="text-sm text-ink-muted truncate">{sourceBudget.name}</p>
               </div>
 
               <div className="space-y-2">
@@ -173,6 +174,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
               </div>
 
               <Button
+                variant="primary"
                 type="submit"
                 className="w-full"
                 disabled={!selectedBudget || typedAmount <= 0}

@@ -7,7 +7,7 @@ interface BalanceAssertionRowProps {
   transaction: BalanceAssertion;
 }
 
-const rowClasses = "hover:bg-stone-100 border-b border-stone-200 bg-lime-50 text-lime-700 italic";
+const rowClasses = "hover:bg-subtle border-b border-line bg-positive-soft text-positive-ink italic";
 const cellBase = "py-2 px-3 pr-2 text-sm";
 
 export const BalanceAssertionRow = ({ transaction }: BalanceAssertionRowProps) => {

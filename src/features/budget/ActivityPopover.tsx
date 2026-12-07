@@ -45,12 +45,12 @@ export const ActivityPopover = observer(function ActivityPopover({
         onKeyDown={(e) => e.stopPropagation()}
       >
         {items.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">No activity this month.</p>
+          <p className="p-4 text-sm text-ink-muted">No activity this month.</p>
         ) : (
           <div className="max-h-64 overflow-auto">
             <table className="w-full text-xs">
-              <thead className="sticky top-0 bg-popover border-b">
-                <tr className="text-muted-foreground">
+              <thead className="sticky top-0 bg-surface border-b">
+                <tr className="text-ink-muted">
                   <th className="text-left font-medium px-3 py-2">Date</th>
                   <th className="text-left font-medium px-3 py-2">Payee</th>
                   <th className="text-left font-medium px-3 py-2">Notes</th>
@@ -64,10 +64,10 @@ export const ActivityPopover = observer(function ActivityPopover({
                       {format(item.date, "dd.MM.")}
                     </td>
                     <td className="px-3 py-1.5 truncate max-w-[120px]">{item.label}</td>
-                    <td className="px-3 py-1.5 truncate max-w-[100px] text-muted-foreground">
+                    <td className="px-3 py-1.5 truncate max-w-[100px] text-ink-muted">
                       {item.note}
                     </td>
-                    <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                    <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">
                       {formatCurrency(item.amount)}
                     </td>
                   </tr>

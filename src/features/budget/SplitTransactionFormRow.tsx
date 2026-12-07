@@ -4,8 +4,9 @@ import * as React from "react";
 import { AmountInput, outInFields } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
-import { FormInput } from "@/components/FormInput";
-import { FormActionButtons } from "@/components/Table";
+import { CellFields } from "@/components/fields";
+import { FormActionButtons, rowStyles } from "@/components/Table";
+import { Input } from "@/components/ui/input";
 import { useTransactionFormKeyboard } from "@/hooks/useTransactionFormKeyboard";
 import { cn } from "@/lib/utils";
 import type { Ledger } from "@/models/Ledger";
@@ -20,7 +21,7 @@ import {
 } from "./entryOptions";
 import { isNewBudget, isNewPayee, newBudget, newPayee } from "./newEntries";
 
-const rowClasses = "bg-amber-50/50 border-amber-200";
+const rowClasses = rowStyles.formRow;
 
 interface PostingRowProps {
   ledger: Ledger;
@@ -54,7 +55,7 @@ const PostingRow = observer(function PostingRow({
         />
       </td>
       <td className="py-1 pr-2">
-        <FormInput
+        <Input
           aria-label="Note"
           value={posting.note}
           onChange={(e) => {
@@ -74,7 +75,7 @@ const PostingRow = observer(function PostingRow({
           <button
             type="button"
             onClick={() => transaction.removePosting(posting)}
-            className="text-stone-400 hover:text-red-600 transition-colors"
+            className="text-ink-faint hover:text-negative-ink transition-colors"
             aria-label="Remove split"
             title="Remove split"
           >
@@ -123,7 +124,7 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
   };
 
   return (
-    <>
+    <CellFields value>
       <tr className={cn(rowClasses, "border-t-2")} onKeyDown={handleKeyDown}>
         <td className="p-1 pl-8" />
         <td className="py-2 pr-2">
@@ -154,7 +155,7 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
         </td>
         {/* Category, note, out and in are per split */}
         <td colSpan={4} />
-        <td className="pr-2 text-center">
+        <td className="pr-6 text-center">
           <FormActionButtons onSave={handleSave} onCancel={handleCancel} />
         </td>
       </tr>
@@ -174,13 +175,13 @@ export const SplitTransactionFormRow = observer(function SplitTransactionFormRow
           <button
             type="button"
             onClick={() => transaction.addPosting()}
-            className="flex items-center gap-2 text-xs text-stone-600 hover:text-stone-900 transition-colors"
+            className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted transition-colors hover:text-ink"
           >
             <Plus size={14} />
             Add Split
           </button>
         </td>
       </tr>
-    </>
+    </CellFields>
   );
 });

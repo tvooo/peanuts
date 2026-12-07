@@ -1,26 +1,19 @@
-import {
-  Archive,
-  BarChart3,
-  CalendarSync,
-  ChartSpline,
-  ChevronDown,
-  Milestone,
-  Plus,
-  Users,
-  Wallet,
-} from "lucide-react";
+import { startOfMonth } from "date-fns";
+import { ChevronRight, CircleAlert, CircleCheck, Plus } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { CreateAccountModal } from "@/components/CreateAccountModal";
-import { Currency, currencyClass } from "@/components/Currency";
-import { Card } from "@/components/ui/card";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { narrowContainerClass } from "@/lib/layout";
+import { Currency } from "@/components/Currency";
+import { Figure, PageHeader } from "@/components/Page";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { Account } from "@/models/Account";
 import { PageLayout } from "@/PageLayout";
 import { formatCurrency } from "@/utils/formatting";
 import { useLedger } from "@/utils/useLedger";
+
+const sum = (accounts: Account[]) => accounts.reduce((total, a) => total + a.currentBalance, 0);
 
 export const DashboardPage = observer(function DashboardPage() {
   const { ledger } = useLedger();
@@ -32,130 +25,160 @@ export const DashboardPage = observer(function DashboardPage() {
     return null;
   }
 
-  const budgetAccounts = ledger.accounts.filter((a) => !a.archived && a.type === "budget");
-  const trackingAccounts = ledger.accounts.filter((a) => !a.archived && a.type === "tracking");
-  const archivedAccounts = ledger.accounts.filter((a) => a.archived);
-  const netWorth = [...budgetAccounts, ...trackingAccounts].reduce(
-    (sum, a) => sum + a.currentBalance,
-    0
-  );
+  const month = startOfMonth(new Date());
+  const open = ledger.accounts.filter((a) => !a.archived);
+  const budgetAccounts = open.filter((a) => a.type === "budget");
+  const trackingAccounts = open.filter((a) => a.type === "tracking");
+  const availableToBudget = ledger.availableToBudget(month);
+
+  const attention: AttentionItem[] = [
+    ...(availableToBudget < 0
+      ? [
+          {
+            key: "over-assigned",
+            to: "/budget",
+            title: "More assigned than you have",
+            detail: "This month's budget",
+            amount: availableToBudget,
+          },
+        ]
+      : []),
+    ...ledger.activeBudgets
+      .map((budget) => ({ budget, available: ledger.budgetAvailableForMonth(budget, month) }))
+      .filter(({ available }) => available < 0)
+      .map(({ budget, available }) => ({
+        key: `overspent-${budget.id}`,
+        to: "/budget",
+        title: `${budget.name} is overspent`,
+        detail: budget.budgetCategory?.name ?? "Envelope",
+        amount: available,
+      })),
+    ...open
+      .filter((account) => account.uncategorizedTransactionCount > 0)
+      .map((account) => {
+        const count = account.uncategorizedTransactionCount;
+        return {
+          key: `uncategorized-${account.id}`,
+          to: `/ledger/${account.name}`,
+          title: `${count} uncategorized ${count === 1 ? "transaction" : "transactions"}`,
+          detail: account.name,
+        };
+      }),
+  ];
 
   return (
     <PageLayout>
-      <div className={cn(narrowContainerClass, "py-8")}>
-        {/* Net worth */}
-        <header className="mb-8">
-          <p className="text-sm font-medium text-muted-foreground">Net worth</p>
-          <h1 className="mt-1 text-4xl font-semibold tracking-tight">
-            <Currency amount={netWorth} />
-          </h1>
-        </header>
-
-        {/* Accounts */}
-        <Section title="Accounts" icon={<Wallet size={16} />}>
-          <CardGrid>
-            {budgetAccounts.map((account) => (
-              <AccountCard
-                key={account.name}
-                name={account.name}
-                balance={account.currentBalance}
-                uncategorized={account.uncategorizedTransactionCount}
-              />
-            ))}
-            <AddCard label="Add account" onClick={() => setCreateAccountType("budget")} />
-          </CardGrid>
-        </Section>
-
-        {/* Tracking accounts */}
+      <PageHeader
+        title="Dashboard"
+        actions={
+          <Button onClick={() => setCreateAccountType("budget")}>
+            <Plus />
+            New account
+          </Button>
+        }
+      >
+        <Figure label="Net worth">
+          <Currency amount={sum(open)} />
+        </Figure>
+        <Figure
+          label="Available to budget"
+          className={availableToBudget < 0 ? "text-negative-ink" : "text-positive-ink"}
+        >
+          <Link to="/budget" className="hover:underline">
+            {formatCurrency(availableToBudget)}
+          </Link>
+        </Figure>
+        <Figure label="Budget accounts">
+          <Currency amount={sum(budgetAccounts)} />
+        </Figure>
         {trackingAccounts.length > 0 && (
-          <Section title="Tracking accounts" icon={<ChartSpline size={16} />}>
-            <CardGrid>
-              {trackingAccounts.map((account) => (
-                <AccountCard
-                  key={account.name}
-                  name={account.name}
-                  balance={account.currentBalance}
-                  uncategorized={account.uncategorizedTransactionCount}
-                />
-              ))}
-              <AddCard label="Add account" onClick={() => setCreateAccountType("tracking")} />
-            </CardGrid>
-          </Section>
+          <Figure label="Tracking accounts">
+            <Currency amount={sum(trackingAccounts)} />
+          </Figure>
         )}
+      </PageHeader>
 
-        {/* Savings goals */}
-        {ledger.savingsGoals.length > 0 && (
-          <Section title="Savings goals" icon={<Milestone size={16} />}>
-            <CardGrid>
-              {ledger.savingsGoals.map((goal) => (
-                <Link key={goal.id} to="/budget">
-                  <Card className="flex flex-col gap-2 p-4 transition-colors hover:bg-secondary/40">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-medium" title={goal.budget?.name || "Unknown"}>
-                        {goal.budget?.name || "Unknown"}
-                      </span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {Math.min(100, Math.round(goal.progress.percentage))}%
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-stone-200">
-                      <div
-                        className="h-full rounded-full bg-green-500 transition-all"
-                        style={{ width: `${Math.min(100, goal.progress.percentage)}%` }}
-                      />
-                    </div>
-                    <span className={cn(currencyClass, "text-xs text-muted-foreground")}>
-                      {formatCurrency(goal.progress.current)} / {formatCurrency(goal.targetAmount)}
-                    </span>
-                  </Card>
-                </Link>
+      <div className="grid max-w-6xl items-start gap-x-16 gap-y-10 px-8 py-8 lg:grid-cols-2">
+        <Section title="Needs attention">
+          {attention.length === 0 ? (
+            <p className="flex items-center gap-2 py-3 text-sm text-ink-muted">
+              <CircleCheck size={16} className="text-positive" />
+              Nothing to do. Everything is categorized and covered.
+            </p>
+          ) : (
+            <List>
+              {attention.map((item) => (
+                <ListLink key={item.key} to={item.to}>
+                  <CircleAlert size={16} className="shrink-0 text-issue" />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-semibold">{item.title}</span>
+                    <span className="truncate text-xs text-ink-muted">{item.detail}</span>
+                  </span>
+                  {item.amount !== undefined && (
+                    <Currency className="text-sm text-negative-ink" amount={item.amount} />
+                  )}
+                </ListLink>
               ))}
-            </CardGrid>
-          </Section>
-        )}
-
-        {/* Quick links */}
-        <Section title="More">
-          <div className="flex flex-wrap gap-3">
-            <QuickLink to="/budget" icon={<Wallet size={16} />} label="Budget" />
-            <QuickLink to="/reports" icon={<BarChart3 size={16} />} label="Reports" />
-            <QuickLink to="/recurring" icon={<CalendarSync size={16} />} label="Recurring" />
-            <QuickLink to="/payees" icon={<Users size={16} />} label="Payees" />
-          </div>
+            </List>
+          )}
         </Section>
 
-        {/* Archived accounts */}
-        {archivedAccounts.length > 0 && (
-          <Collapsible className="group/archived mt-8">
-            <CollapsibleTrigger className="flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
-              <Archive size={14} />
-              Archived accounts
-              <ChevronDown
-                size={16}
-                className="transition-transform group-data-[state=open]/archived:rotate-180"
+        <div className="flex flex-col gap-10">
+          {ledger.savingsGoals.length > 0 && (
+            <Section title="Savings goals">
+              <List>
+                {ledger.savingsGoals.map((goal) => {
+                  const percentage = Math.min(100, Math.round(goal.progress.percentage));
+                  return (
+                    <ListLink key={goal.id} to="/budget">
+                      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="truncate text-sm font-semibold">
+                            {goal.budget?.name || "Unknown"}
+                          </span>
+                          <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+                            {formatCurrency(goal.progress.current)} of{" "}
+                            {formatCurrency(goal.targetAmount)}
+                          </span>
+                        </span>
+                        <span className="h-1.5 overflow-hidden rounded-full bg-subtle">
+                          <span
+                            className="block h-full rounded-full bg-positive"
+                            style={{ width: `${percentage}%` }}
+                          />
+                        </span>
+                      </span>
+                      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-ink-muted">
+                        {percentage}%
+                      </span>
+                    </ListLink>
+                  );
+                })}
+              </List>
+            </Section>
+          )}
+
+          <Section title="Accounts">
+            <AccountList
+              title="Budget"
+              accounts={budgetAccounts}
+              onAdd={() => setCreateAccountType("budget")}
+            />
+            {trackingAccounts.length > 0 && (
+              <AccountList
+                title="Tracking"
+                accounts={trackingAccounts}
+                onAdd={() => setCreateAccountType("tracking")}
               />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-3">
-              <CardGrid>
-                {archivedAccounts.map((account) => (
-                  <AccountCard
-                    key={account.name}
-                    name={account.name}
-                    balance={account.currentBalance}
-                    uncategorized={0}
-                    muted
-                  />
-                ))}
-              </CardGrid>
-            </CollapsibleContent>
-          </Collapsible>
-        )}
+            )}
+          </Section>
+        </div>
       </div>
 
       <CreateAccountModal
         open={createAccountType !== null}
-        onOpenChange={(open) => {
-          if (!open) setCreateAccountType(null);
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setCreateAccountType(null);
         }}
         defaultType={createAccountType ?? "budget"}
       />
@@ -163,83 +186,79 @@ export const DashboardPage = observer(function DashboardPage() {
   );
 });
 
-function Section({
-  title,
-  icon,
-  children,
-}: {
+interface AttentionItem {
+  key: string;
+  to: string;
   title: string;
-  icon?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+  detail: string;
+  amount?: number;
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="mb-8">
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-        {icon}
-        {title}
-      </h2>
+    <section className="flex min-w-0 flex-col gap-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>
       {children}
     </section>
   );
 }
 
-function CardGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{children}</div>;
+function List({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("flex flex-col divide-y divide-line", className)}>{children}</div>;
 }
 
-function AccountCard({
-  name,
-  balance,
-  uncategorized,
-  muted = false,
+// The divider sits on the wrapper, so it stays straight under the rounded hover fill
+function ListLink({ to, children }: { to: string; children: React.ReactNode }) {
+  return (
+    <div className="py-0.5">
+      <Link
+        to={to}
+        className="group -mx-3 flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-subtle"
+      >
+        {children}
+        <ChevronRight
+          size={16}
+          className="shrink-0 text-ink-faint transition-colors group-hover:text-ink-muted"
+        />
+      </Link>
+    </div>
+  );
+}
+
+const AccountList = observer(function AccountList({
+  title,
+  accounts,
+  onAdd,
 }: {
-  name: string;
-  balance: number;
-  uncategorized: number;
-  muted?: boolean;
+  title: string;
+  accounts: Account[];
+  onAdd: () => void;
 }) {
   return (
-    <Link to={`/ledger/${name}`}>
-      <Card
-        className={`flex h-full flex-col justify-between gap-3 p-4 transition-colors hover:bg-secondary/40 ${
-          muted ? "opacity-70" : ""
-        }`}
-      >
-        <div className="flex items-center gap-1.5">
-          <span className="truncate font-medium" title={name}>
-            {name}
-          </span>
-          {uncategorized > 0 && (
-            <span
-              className="size-2 shrink-0 rounded-full bg-amber-500"
-              title={`${uncategorized} uncategorized`}
+    <div className="mb-4 flex flex-col">
+      <div className="flex items-center justify-between border-b border-line py-2 text-sm">
+        <span className="font-semibold">{title}</span>
+        <Currency className="font-semibold" amount={sum(accounts)} />
+      </div>
+      <List>
+        {accounts.map((account) => (
+          <ListLink key={account.id} to={`/ledger/${account.name}`}>
+            <span className="min-w-0 flex-1 truncate text-sm">{account.name}</span>
+            <Currency
+              className={cn("text-sm", account.currentBalance < 0 && "text-negative-ink")}
+              amount={account.currentBalance}
             />
-          )}
-        </div>
-        <Currency className="text-lg font-semibold" amount={balance} />
-      </Card>
-    </Link>
+          </ListLink>
+        ))}
+      </List>
+      <button
+        type="button"
+        onClick={onAdd}
+        className="-mx-3 flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
+      >
+        <Plus size={14} />
+        Add {title.toLowerCase()} account
+      </button>
+    </div>
   );
-}
-
-function AddCard({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="text-left">
-      <Card className="flex h-full min-h-20 items-center justify-center gap-2 border-dashed bg-transparent text-sm font-medium text-muted-foreground shadow-none transition-colors hover:bg-secondary/40 hover:text-foreground">
-        <Plus size={16} />
-        {label}
-      </Card>
-    </button>
-  );
-}
-
-function QuickLink({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
-  return (
-    <Link to={to}>
-      <Card className="flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors hover:bg-secondary/40">
-        {icon}
-        {label}
-      </Card>
-    </Link>
-  );
-}
+});

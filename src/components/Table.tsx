@@ -1,9 +1,9 @@
 /** biome-ignore-all lint/a11y/noStaticElementInteractions: TODO: fix later */
 /** biome-ignore-all lint/a11y/useKeyWithClickEvents: TODO: fix later */
 
-import { Check, CheckCheck, Dot, Repeat, X } from "lucide-react";
+import { Check, CheckCheck, Circle, Repeat, X } from "lucide-react";
 import { twJoin } from "tailwind-merge";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { formatCurrency, formatCurrencyInput, formatDate } from "@/utils/formatting";
 import type { Amount } from "@/utils/types";
 
@@ -12,12 +12,13 @@ import type { Amount } from "@/utils/types";
  */
 export const rowStyles = {
   cellBase: "py-2 px-3 pr-2 text-sm",
-  displayRow: "hover:bg-stone-100 border-b border-stone-200",
-  formRow: "bg-amber-50/50 border-t-2 border-b-2 border-amber-200",
-  futureRow: "bg-stone-50 text-stone-400",
-  missingCategory: "bg-amber-50",
-  selectedRow: "bg-sky-50",
-  focusedRow: "outline outline-2 -outline-offset-2 outline-sky-500",
+  displayRow: "border-b border-line hover:bg-subtle",
+  /** Rows being edited; multi-row forms put border-t-2 / border-b-2 on their outer rows */
+  formRow: "border-selection bg-selection-soft/40",
+  futureRow: "text-ink-faint",
+  missingCategory: "bg-issue-soft hover:bg-issue-soft/70",
+  selectedRow: "bg-selection-soft hover:bg-selection-soft",
+  focusedRow: "outline-2 -outline-offset-2 outline-selection",
 };
 
 /**
@@ -38,12 +39,18 @@ export function AmountCell({
     <div className="text-right px-3">
       <span
         className={twJoin(
-          "font-mono text-right self-end text-sm",
-          amount > 0 && "text-foreground",
-          highlightNegativeAmount && amount < 0 && "text-red-600",
-          highlightPositiveAmount && amount > 0 && "text-green-700",
-          amount === 0 && "text-muted-foreground",
-          chip && "bg-stone-50 rounded-full py-1 px-2 ring-1 ring-stone-200"
+          "text-right self-end text-sm tabular-nums",
+          highlightNegativeAmount && amount < 0 && "text-negative-ink",
+          highlightPositiveAmount && amount > 0 && "text-positive-ink",
+          amount === 0 && "text-ink-faint",
+          chip && "rounded-full px-2 py-0.5 font-semibold",
+          chip && amount < 0 && highlightNegativeAmount && "bg-negative-soft",
+          chip && amount > 0 && highlightPositiveAmount && "bg-positive-soft",
+          chip &&
+            (amount === 0 ||
+              (!highlightNegativeAmount && amount < 0) ||
+              (!highlightPositiveAmount && amount > 0)) &&
+            "bg-subtle"
         )}
       >
         {formatCurrency(amount)}
@@ -73,13 +80,7 @@ export function OutInAmountCells({
     <>
       <td className={twJoin("py-2 pr-2", className)} onClick={onClick}>
         <div className="text-right px-3">
-          <span
-            className={twJoin(
-              "font-mono text-right self-end text-sm",
-              outAmount > 0 && "text-foreground",
-              outAmount === 0 && "text-muted-foreground"
-            )}
-          >
+          <span className={twJoin("text-right self-end text-sm tabular-nums")}>
             {outAmount > 0 ? formatCurrencyInput(outAmount) : ""}
           </span>
         </div>
@@ -88,10 +89,8 @@ export function OutInAmountCells({
         <div className="text-right px-3">
           <span
             className={twJoin(
-              "font-mono text-right self-end text-sm",
-              inAmount > 0 && "text-foreground",
-              highlightPositiveAmount && inAmount > 0 && "text-green-700",
-              inAmount === 0 && "text-muted-foreground"
+              "text-right self-end text-sm tabular-nums",
+              highlightPositiveAmount && inAmount > 0 && "text-positive-ink"
             )}
           >
             {inAmount > 0 ? formatCurrencyInput(inAmount) : ""}
@@ -109,7 +108,7 @@ interface HeaderCellProps extends React.ComponentProps<"div"> {
 export const HeaderCell = ({ alignRight, ...props }: HeaderCellProps) => (
   <div
     className={twJoin(
-      "py-1 uppercase text-xs font-bold text-muted-foreground",
+      "py-1 text-xs font-semibold uppercase tracking-wide text-ink-muted",
       alignRight ? "text-right" : "text-left"
     )}
     {...props}
@@ -122,7 +121,7 @@ interface BudgetCellProps extends React.ComponentProps<"div"> {
 
 export const BudgetCell = ({ children, isInflow, ...props }: BudgetCellProps) => (
   <div
-    className={twJoin("inline-flex items-center", isInflow && "text-emerald-700 font-medium")}
+    className={twJoin("inline-flex items-center", isInflow && "font-semibold text-positive-ink")}
     {...props}
   >
     {children}
@@ -144,19 +143,19 @@ interface StatusToggleCellProps {
 
 export function StatusToggleCell({ status, onToggle, onClick }: StatusToggleCellProps) {
   return (
-    <td className="pr-2 text-center" onClick={onClick}>
+    <td className="pr-6 text-center" onClick={onClick}>
       <button
         type="button"
-        className="cursor-pointer hover:bg-stone-200 rounded-sm size-6 inline-flex items-center justify-center"
+        className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-ink-faint hover:bg-line hover:text-ink"
         onClick={(e) => {
           e.stopPropagation();
           onToggle();
         }}
       >
         {status === "cleared" ? (
-          <CheckCheck width={16} className="inline-block" />
+          <CheckCheck width={16} className="inline-block text-positive" />
         ) : (
-          <Dot width={16} className="inline-block" />
+          <Circle size={13} strokeWidth={1.75} className="inline-block" />
         )}
       </button>
     </td>
@@ -185,6 +184,7 @@ export function SelectionCheckboxCell({
     <td className={twJoin("p-1 pl-8 align-middle", className)} onClick={onClick}>
       <input
         type="checkbox"
+        className="size-4 accent-selection"
         checked={selectedIds?.has(id) || false}
         onChange={() => onToggleSelection?.(id)}
         onClick={(e) => e.stopPropagation()}
@@ -210,7 +210,7 @@ export function DateCell({ date, recurringTemplateId, onClick, className }: Date
         {formatDate(date)}
         {recurringTemplateId && (
           <span title="Created from recurring template">
-            <Repeat size={12} className="text-stone-400" />
+            <Repeat size={12} className="text-ink-faint" />
           </span>
         )}
       </span>
@@ -226,35 +226,27 @@ interface FormActionButtonsProps {
   onCancel: () => void;
 }
 
-const formButtonClass = cn(
-  "inline-flex h-8 w-8 items-center rounded-md justify-center transition-colors",
-  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-);
-
 export function FormActionButtons({ onSave, onCancel }: FormActionButtonsProps) {
   return (
     <div className="flex items-center justify-center gap-1">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         onClick={onCancel}
         aria-label="Cancel"
         title="Cancel (Esc)"
-        className={cn(formButtonClass, "text-stone-600 hover:bg-stone-200")}
       >
-        <X className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
+        <X />
+      </Button>
+      <Button
+        variant="primary"
+        size="icon-sm"
         onClick={onSave}
         aria-label="Save"
         title="Save (Enter)"
-        className={cn(
-          formButtonClass,
-          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
-        )}
       >
-        <Check className="h-4 w-4" />
-      </button>
+        <Check />
+      </Button>
     </div>
   );
 }
