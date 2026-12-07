@@ -79,7 +79,9 @@ In forms, `Field` (`components/Field.tsx`) puts the label above the control and 
 | Issue | `issue` fill |
 | Future | `ink-faint` text |
 
-Amounts are coloured only where the sign matters. Group rows (budget groups, recurring frequencies) are tinted like the column header, with the name in 14/600 and the group's totals in muted 14/600 under the amount columns.
+Amounts are coloured only where the sign matters. Group rows (budget groups, recurring frequencies) are tinted like the column header, with the name in 14/600 and the group's totals in muted 14/600 under the amount columns. Budget groups collapse with the chevron in the first column or a click on the row.
+
+Rows that can be dragged (envelopes) show a 2 px selection line where they would land, and a group row they would drop into gets the selection fill. The drag preview is the row's name in a small bordered label, not the whole row.
 
 ## Popovers
 

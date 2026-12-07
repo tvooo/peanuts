@@ -85,8 +85,10 @@ A spending category / envelope.
 | `isArchived`, `isFavorited` | List/visibility flags. |
 | `goal` | The active (non-archived) `Goal` whose `budget` is this one, if any. |
 
+The order of the ledger's budgets is their order within each group; `Ledger.moveBudget` reorders them and changes the group.
+
 ### BudgetCategory (`src/models/Budget.ts`)
-A named group of budgets. Display-only grouping.
+A named group of budgets. Display-only grouping, in the order of `budget_categories`; empty groups are shown too. Which groups are collapsed is kept in the browser's local storage, not in the file.
 
 ### Assignment (`src/models/Assignment.ts`)
 Money **budgeted into an envelope for a month**: a `budget`, a `date` (the month), and an

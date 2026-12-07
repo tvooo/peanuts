@@ -22,6 +22,12 @@ export interface BudgetEffect {
   note: string;
 }
 
+/** Where a moved budget goes. The order of `_budgets` is the order within each group. */
+export type BudgetPlace =
+  | { before: Budget }
+  | { after: Budget }
+  | { firstIn: BudgetCategory | null };
+
 export class Ledger {
   @observable
   accessor isDirty = false;
@@ -66,7 +72,8 @@ export class Ledger {
   currency: string = "EUR";
   currencyFormat = "{amount} {code}";
 
-  budgetCategories: BudgetCategory[] = [];
+  @observable
+  accessor budgetCategories: BudgetCategory[] = [];
 
   /** Maps payee ID to the last used budget for that payee (not persisted) */
   payeeBudgetMap: Map<string, Budget> = new Map();
@@ -268,6 +275,25 @@ export class Ledger {
   moveAssigned(from: Budget, to: Budget, month: Date, amount: Amount) {
     this.setAssigned(from, month, (this.assignmentFor(from, month)?.amount ?? 0) - amount);
     this.setAssigned(to, month, (this.assignmentFor(to, month)?.amount ?? 0) + amount);
+  }
+
+  /** Moves `budget` next to another one, joining its group, or to the top of a group */
+  @action
+  moveBudget(budget: Budget, place: BudgetPlace) {
+    const next = "before" in place ? place.before : "after" in place ? place.after : null;
+    if (next === budget) return;
+    const list = this._budgets;
+    const from = list.indexOf(budget);
+    const fromGroup = budget.budgetCategory;
+    list.splice(from, 1);
+    const group = next ? next.budgetCategory : "firstIn" in place ? place.firstIn : null;
+    const at = next
+      ? list.indexOf(next) + ("after" in place ? 1 : 0)
+      : list.findIndex((b) => !b.isToBeBudgeted && b.budgetCategory === group);
+    list.splice(at === -1 ? list.length : at, 0, budget);
+    budget.budgetCategory = group;
+    // Dropped where it was: nothing to save
+    if (list.indexOf(budget) !== from || group !== fromGroup) this.incrementVersion();
   }
 
   @action
