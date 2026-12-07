@@ -4,16 +4,18 @@ import { observer } from "mobx-react-lite";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { twJoin } from "tailwind-merge";
 import { Currency } from "@/components/Currency";
+import { CellFields, cellInputClass } from "@/components/fields";
 import { AmountCell, HeaderCell } from "@/components/Table";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { evaluateAmount } from "@/lib/amountExpression";
 import { emptyFilterState, type FilterState, matchesFilters } from "@/lib/filters";
+import { cn } from "@/lib/utils";
 import type { Budget, BudgetCategory } from "@/models/Budget";
 import type { Goal } from "@/models/Goal";
 import type { Ledger } from "@/models/Ledger";
-import { formatCurrencyInput } from "@/utils/formatting";
+import { formatCurrency, formatCurrencyInput } from "@/utils/formatting";
 import { ActivityPopover } from "./ActivityPopover";
 import { BudgetPanel } from "./BudgetPanel";
 import { budgetFilters } from "./budgetFilters";
@@ -88,49 +90,51 @@ function AssignmentInput({
   if (averageAssigned !== 0) options.push({ label: "Average assigned", amount: averageAssigned });
 
   return (
-    <Popover open={popoverOpen && options.length > 0} onOpenChange={setPopoverOpen}>
-      <PopoverAnchor asChild>
-        <Input
-          autoFocus
-          type="text"
-          className="font-mono tabular-nums text-right"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onFocus={() => setPopoverOpen(true)}
-          onBlur={handleBlur}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              handleBlur();
-              close();
-            } else if (e.key === "Escape") {
-              close();
-            }
-          }}
-          placeholder="0,00"
-        />
-      </PopoverAnchor>
-      <PopoverContent
-        className="w-auto p-1"
-        align="start"
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onCloseAutoFocus={(e) => e.preventDefault()}
-        onMouseDown={(e) => e.preventDefault()}
-      >
-        <div className="flex flex-col">
-          {options.map((option) => (
-            <button
-              key={option.label}
-              type="button"
-              className="flex items-center justify-between gap-4 rounded px-3 py-1.5 text-sm hover:bg-accent text-left"
-              onClick={() => handleQuickBudget(option.amount)}
-            >
-              <span className="text-muted-foreground">{option.label}</span>
-              <Currency className="font-medium" amount={option.amount} />
-            </button>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
+    <CellFields value>
+      <Popover open={popoverOpen && options.length > 0} onOpenChange={setPopoverOpen}>
+        <PopoverAnchor asChild>
+          <Input
+            autoFocus
+            type="text"
+            className="tabular-nums text-right"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onFocus={() => setPopoverOpen(true)}
+            onBlur={handleBlur}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                handleBlur();
+                close();
+              } else if (e.key === "Escape") {
+                close();
+              }
+            }}
+            placeholder="0,00"
+          />
+        </PopoverAnchor>
+        <PopoverContent
+          className="w-auto p-1.5"
+          align="start"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="flex flex-col">
+            {options.map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                className="flex items-center justify-between gap-4 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-subtle"
+                onClick={() => handleQuickBudget(option.amount)}
+              >
+                <span className="text-ink-muted">{option.label}</span>
+                <Currency className="font-semibold" amount={option.amount} />
+              </button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </CellFields>
   );
 }
 
@@ -151,9 +155,9 @@ function GoalIndicator({
       <TooltipTrigger asChild>
         <span className={className}>
           {isComplete ? (
-            <CheckCircle2 size={14} className="text-green-500" />
+            <CheckCircle2 size={14} className="text-positive-ink" />
           ) : (
-            <Circle size={14} className="text-amber-500" />
+            <Circle size={14} className="text-issue" />
           )}
         </span>
       </TooltipTrigger>
@@ -200,7 +204,7 @@ const CategoryHeader = observer(function CategoryHeader({
     return (
       <input
         ref={inputRef}
-        className="text-sm font-bold bg-transparent outline-none border-b border-stone-400 py-0"
+        className={cn(cellInputClass, "w-auto font-semibold")}
         value={name}
         onChange={(e) => setName(e.target.value)}
         onBlur={commit}
@@ -219,7 +223,7 @@ const CategoryHeader = observer(function CategoryHeader({
     <div className="flex items-center gap-2 group">
       <button
         type="button"
-        className="text-sm font-bold hover:underline cursor-pointer text-left"
+        className="cursor-pointer text-left text-sm font-semibold hover:underline"
         onClick={() => {
           setName(category.name);
           setEditing(true);
@@ -229,7 +233,7 @@ const CategoryHeader = observer(function CategoryHeader({
       </button>
       <button
         type="button"
-        className="opacity-0 group-hover:opacity-100 transition-opacity text-stone-400 hover:text-red-500"
+        className="opacity-0 group-hover:opacity-100 transition-opacity text-ink-faint hover:text-negative-ink"
         title="Delete group"
         onClick={() => ledger.removeBudgetCategory(category)}
       >
@@ -261,21 +265,20 @@ const BudgetRow = observer(function BudgetRow({
   return (
     <tr
       className={twJoin(
-        "cursor-pointer border-b border-stone-200",
-        budget.isArchived && "bg-stone-50/50 text-stone-500",
-        isSelected ? "bg-blue-50" : "hover:bg-stone-100"
+        "cursor-pointer border-b border-line",
+        budget.isArchived && "text-ink-muted",
+        isSelected ? "bg-selection-soft" : "hover:bg-subtle"
       )}
       onClick={onSelect}
     >
-      <td className="p-1 pl-8" />
-      <td className="py-2 px-3 pr-2 text-sm align-middle">
-        <div className="flex items-center">
-          {budget.goal && (
-            <GoalIndicator goal={budget.goal} month={currentMonth} className="mr-2" />
-          )}
-          {budget.name}
-        </div>
+      <td className="pl-8 align-middle">
+        {budget.goal && (
+          <div className="flex justify-end">
+            <GoalIndicator goal={budget.goal} month={currentMonth} className="flex" />
+          </div>
+        )}
       </td>
+      <td className="truncate py-2 px-3 pr-2 text-sm align-middle">{budget.name}</td>
       <td className="align-middle" {...stopPropagation}>
         {isEditing ? (
           <AssignmentInput
@@ -285,7 +288,7 @@ const BudgetRow = observer(function BudgetRow({
             onClose={onCloseEdit}
           />
         ) : (
-          <button type="button" className="py-2 px-3 pr-2 text-sm" onClick={onEdit}>
+          <button type="button" className="w-full py-2 pr-2 text-sm" onClick={onEdit}>
             <AmountCell amount={ledger.budgetAssignedForMonth(budget, currentMonth)} />
           </button>
         )}
@@ -293,23 +296,45 @@ const BudgetRow = observer(function BudgetRow({
       <td className="align-middle" {...stopPropagation}>
         <ActivityPopover budget={budget} currentMonth={currentMonth} ledger={ledger} />
       </td>
-      <td className="py-2 pr-2" {...stopPropagation}>
+      <td className="py-2 pr-6" {...stopPropagation}>
         <MoveMoneyPopover sourceBudget={budget} currentMonth={currentMonth} ledger={ledger} />
       </td>
     </tr>
   );
 });
 
-function GroupRow({ children }: { children: React.ReactNode }) {
+// Group totals line up with the amounts below: the cells' padding plus AmountCell's own
+const groupTotalClass = "py-2 text-right text-sm font-semibold tabular-nums text-ink-muted";
+
+const GroupRow = observer(function GroupRow({
+  children,
+  budgets,
+  ledger,
+  currentMonth,
+}: {
+  children: React.ReactNode;
+  budgets: Budget[];
+  ledger: Ledger;
+  currentMonth: Date;
+}) {
+  const total = (amount: (budget: Budget) => number) =>
+    formatCurrency(budgets.reduce((sum, budget) => sum + amount(budget), 0));
   return (
-    <tr className="border-b border-stone-200 bg-stone-50">
-      <td className="p-1 pl-8" />
-      <td colSpan={4} className="py-2 px-3 pr-2 text-sm font-bold">
-        {children}
+    <tr className="border-b border-line bg-ground/50">
+      <td className="pl-8" />
+      <td className="py-2 px-3 pr-2 text-sm font-semibold">{children}</td>
+      <td className={cn(groupTotalClass, "pr-5")}>
+        {total((b) => ledger.budgetAssignedForMonth(b, currentMonth))}
+      </td>
+      <td className={cn(groupTotalClass, "pr-5")}>
+        {total((b) => ledger.budgetActivityForMonth(b, currentMonth))}
+      </td>
+      <td className={cn(groupTotalClass, "pr-11")}>
+        {total((b) => ledger.budgetAvailableForMonth(b, currentMonth))}
       </td>
     </tr>
   );
-}
+});
 
 interface BudgetTableProps {
   ledger: Ledger;
@@ -351,7 +376,7 @@ export const BudgetTable = observer(function BudgetTable({
     })),
     {
       key: "uncategorized",
-      header: "Uncategorized",
+      header: "No group",
       budgets: active.filter((budget) => !budget.budgetCategory),
     },
   ].filter((group) => group.budgets.length > 0);
@@ -371,22 +396,22 @@ export const BudgetTable = observer(function BudgetTable({
   );
 
   return (
-    <div className="flex h-full bg-card">
+    <div className="flex h-full bg-surface">
       <div className="flex-1 overflow-auto min-w-0">
         <table className="table w-full table-fixed">
-          <thead className="sticky top-0 bg-card z-10">
-            <tr className="border-b border-stone-300">
+          <thead className="sticky top-0 bg-surface z-10">
+            <tr className="border-b border-line bg-ground/50">
               <th className="w-[64px] p-1 pl-8" />
               <th className="px-3 pr-2">
                 <HeaderCell>Budget</HeaderCell>
               </th>
-              <th className="w-[160px] px-3 pr-2">
+              <th className="w-[160px] px-3 pr-5">
                 <HeaderCell alignRight>Budgeted</HeaderCell>
               </th>
-              <th className="w-[160px] px-3 pr-2">
+              <th className="w-[160px] px-3 pr-5">
                 <HeaderCell alignRight>Activity</HeaderCell>
               </th>
-              <th className="w-[160px] pr-2">
+              <th className="w-[160px] pr-9">
                 <HeaderCell alignRight>Available</HeaderCell>
               </th>
             </tr>
@@ -394,17 +419,19 @@ export const BudgetTable = observer(function BudgetTable({
           <tbody>
             {groups.map((group) => (
               <Fragment key={group.key}>
-                <GroupRow>{group.header}</GroupRow>
+                <GroupRow budgets={group.budgets} ledger={ledger} currentMonth={currentMonth}>
+                  {group.header}
+                </GroupRow>
                 {group.budgets.map(row)}
               </Fragment>
             ))}
             {archived.length > 0 && (
-              <tr className="border-b border-stone-200">
+              <tr className="border-b border-line">
                 <td className="p-1 pl-8" />
                 <td colSpan={4} className="py-2 px-3 pr-2">
                   <button
                     type="button"
-                    className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-700"
+                    className="flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink"
                     onClick={() => setShowArchived(!showArchived)}
                   >
                     <Archive size={14} />

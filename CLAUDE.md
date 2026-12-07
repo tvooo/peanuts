@@ -40,7 +40,7 @@ Uses File System Access API. File handle managed in `App.tsx`, provided via `Led
 
 - **Pages** (`src/pages/`): Route components with `observer()` + `useLedger()`
 - **Features** (`src/features/`): Domain components (BudgetTable, TransactionsTable, modals)
-- **UI** (`src/components/ui/`): Radix UI wrappers with Tailwind
+- **UI** (`src/components/ui/`): Radix UI wrappers with Tailwind. Colours, type, components and layouts follow `docs/design-system.md`
 - **Combobox**: cmdk-based filterable select with keyboard nav
 
 ### Formatting (`src/utils/formatting.ts`)

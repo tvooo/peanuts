@@ -604,7 +604,7 @@ export const TransactionsTable = observer(function TransactionsTable({
           {/* biome-ignore lint/a11y/noStaticElementInteractions: picks the context menu's targets; the menu's commands are on the keyboard and in the palette too */}
           <div
             ref={scrollContainerRef}
-            className="h-full overflow-auto bg-card"
+            className="h-full overflow-auto bg-surface"
             style={{ contain: "strict" }}
             onContextMenu={handleContextMenu}
           >
@@ -618,17 +618,17 @@ export const TransactionsTable = observer(function TransactionsTable({
                 <col />
                 <col style={{ width: "100px" }} />
                 <col style={{ width: "100px" }} />
-                <col style={{ width: "50px" }} />
+                <col style={{ width: "88px" }} />
               </colgroup>
-              <thead className="sticky top-0 bg-card z-10">
+              <thead className="sticky top-0 bg-surface z-10">
                 {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id} className="border-b border-stone-300">
+                  <tr key={headerGroup.id} className="border-b border-line bg-ground/50">
                     {headerGroup.headers.map((header) => {
                       const headerClasses =
                         header.id === "checkbox"
                           ? "p-1 pl-8"
                           : header.id === "cleared"
-                            ? "pr-2"
+                            ? "pr-6"
                             : "px-3 pr-2";
                       return (
                         <th key={header.id} className={headerClasses}>
@@ -673,15 +673,15 @@ export const TransactionsTable = observer(function TransactionsTable({
                 {group.map((command) => (
                   <ContextMenuItem
                     key={command.id}
-                    className={cn(command.destructive && "text-destructive focus:text-destructive")}
+                    className={cn(
+                      command.destructive && "text-negative-ink focus:text-negative-ink"
+                    )}
                     onSelect={command.run}
                   >
                     {command.icon && <command.icon />}
                     <span className="flex-1 pr-6">{command.label}</span>
                     {command.keys?.[0] && (
-                      <span className="text-muted-foreground text-xs">
-                        {keyLabel(command.keys[0])}
-                      </span>
+                      <span className="text-ink-muted text-xs">{keyLabel(command.keys[0])}</span>
                     )}
                   </ContextMenuItem>
                 ))}

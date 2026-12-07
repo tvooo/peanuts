@@ -34,15 +34,22 @@ class Boundary extends Component<{ children: ReactNode }, State> {
     return (
       <div className="mx-auto flex max-w-lg flex-col gap-4 p-12">
         <h1 className="text-xl font-semibold">Something went wrong</h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-ink-muted">
           {dirty
             ? "Your changes are still in memory. Save them before reloading."
             : "Your data is saved."}
         </p>
-        <pre className="overflow-auto rounded-md bg-muted p-3 text-xs">{error.message}</pre>
+        <pre className="overflow-auto rounded-lg bg-subtle p-3 text-xs">{error.message}</pre>
         <div className="flex gap-2">
-          {dirty && <Button onClick={this.save}>Save changes</Button>}
-          <Button variant={dirty ? "outline" : "default"} onClick={() => window.location.reload()}>
+          {dirty && (
+            <Button variant="primary" onClick={this.save}>
+              Save changes
+            </Button>
+          )}
+          <Button
+            variant={dirty ? "secondary" : "primary"}
+            onClick={() => window.location.reload()}
+          >
             Reload
           </Button>
           <Button variant="ghost" asChild>

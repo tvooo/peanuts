@@ -21,7 +21,7 @@ function TransferBudgetCell({ transfer }: { transfer: Transfer }) {
     }
     // Warning: cross-type transfer without budget
     return (
-      <span className="flex items-center gap-1 text-amber-600">
+      <span className="flex items-center gap-1 text-issue-ink">
         <AlertTriangle size={14} />
         Uncategorized
       </span>
@@ -68,13 +68,11 @@ export const TransferRow = observer(function TransferRow({
       <td className={twJoin("tabular-nums", rowStyles.cellBase)}>{formatDate(transfer.date!)}</td>
       <td className={twJoin(rowStyles.cellBase, "truncate")}>
         <div className="flex items-center gap-2">
-          <ArrowLeftRight className="text-muted-foreground shrink-0" size={12} />
+          <ArrowLeftRight className="text-ink-muted shrink-0" size={12} />
           <span className="truncate">{otherAccount?.name}</span>
         </div>
       </td>
-      <td
-        className={twJoin(rowStyles.cellBase, "text-muted-foreground font-normal italic truncate")}
-      >
+      <td className={twJoin(rowStyles.cellBase, "text-ink-muted font-normal italic truncate")}>
         <TransferBudgetCell transfer={transfer} />
       </td>
       <td className={twJoin(rowStyles.cellBase, "truncate")}>{transfer.note}</td>

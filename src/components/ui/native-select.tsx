@@ -1,17 +1,10 @@
 import * as React from "react";
+import { useFieldClass } from "@/components/fields";
 import { cn } from "@/lib/utils";
 
-/** A native select, styled like Input */
 const NativeSelect = React.forwardRef<HTMLSelectElement, React.ComponentProps<"select">>(
   ({ className, ...props }, ref) => (
-    <select
-      ref={ref}
-      className={cn(
-        "h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-        className
-      )}
-      {...props}
-    />
+    <select className={cn(useFieldClass(), "pr-8", className)} ref={ref} {...props} />
   )
 );
 NativeSelect.displayName = "NativeSelect";

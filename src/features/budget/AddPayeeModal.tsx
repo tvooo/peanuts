@@ -1,9 +1,13 @@
+import { Plus } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
+import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -32,7 +36,8 @@ export const PayeeModal = observer(function PayeeModal({
     if (open) setName(payee?.name ?? "");
   }, [open, payee]);
 
-  const confirm = () => {
+  const confirm = (e: React.FormEvent) => {
+    e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
     if (payee) {
@@ -49,33 +54,31 @@ export const PayeeModal = observer(function PayeeModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{payee ? "Edit Payee" : "New Payee"}</DialogTitle>
-        </DialogHeader>
-
-        <div className="grid gap-4 py-4">
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label htmlFor="payee-name" className="text-right">
-              Payee name
-            </label>
-            <Input
-              id="payee-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && confirm()}
-              onFocus={(e) => e.currentTarget.select()}
-              className="col-span-3"
-              placeholder="Amazon, Grocery Store, etc."
-            />
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button type="submit" onClick={confirm} disabled={!name.trim()}>
-            Confirm
-          </Button>
-        </DialogFooter>
+      <DialogContent className="max-w-md">
+        <form onSubmit={confirm} className="contents">
+          <DialogHeader>
+            <DialogTitle>{payee ? "Rename payee" : "New payee"}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <Field label="Name">
+              <Input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                placeholder="Grocery store"
+              />
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button">Cancel</Button>
+            </DialogClose>
+            <Button variant="primary" type="submit" disabled={!name.trim()}>
+              {payee ? "Rename" : "Create payee"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
@@ -84,9 +87,12 @@ export const PayeeModal = observer(function PayeeModal({
 export const AddPayeeModal = observer(function AddPayeeModal() {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex justify-between items-center px-8 py-4">
+    <>
       <PayeeModal payee={null} open={open} onOpenChange={setOpen} />
-      <Button onClick={() => setOpen(true)}>New Payee</Button>
-    </div>
+      <Button onClick={() => setOpen(true)}>
+        <Plus />
+        New payee
+      </Button>
+    </>
   );
 });

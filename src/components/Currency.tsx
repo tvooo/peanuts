@@ -8,7 +8,7 @@ import type { Amount } from "@/utils/types";
  * Use the class directly when the amount is baked into a larger string; use
  * <Currency> when rendering a single value.
  */
-export const currencyClass = "font-mono tabular-nums";
+export const currencyClass = "tabular-nums";
 
 interface CurrencyProps extends React.ComponentProps<"span"> {
   amount: Amount;

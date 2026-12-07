@@ -1,12 +1,11 @@
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { PageHeader } from "@/components/Page";
 import { Button } from "@/components/ui/button";
 import { InflowOutflowChart } from "@/features/reports/InflowOutflowChart";
 import { NetWorthChart } from "@/features/reports/NetWorthChart";
-import { narrowContainerClass } from "@/lib/layout";
-import { cn } from "@/lib/utils";
 import { PageLayout } from "@/PageLayout";
 import { useLedger } from "@/utils/useLedger";
 
@@ -28,30 +27,39 @@ export const ReportsPage = observer(() => {
 
   return (
     <PageLayout>
-      <div className={cn(narrowContainerClass, "py-6")}>
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-2xl font-bold">Reports</h2>
-          <div className="flex items-center gap-2">
-            <Button size="icon" variant="secondary" onClick={() => setCurrentYear((y) => y - 1)}>
+      <PageHeader
+        title="Reports"
+        badges={
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Previous year"
+              onClick={() => setCurrentYear((y) => y - 1)}
+            >
               <ChevronLeft />
             </Button>
-            <div className="min-w-[4rem] text-center font-medium">{currentYear}</div>
-            <Button size="icon" variant="secondary" onClick={() => setCurrentYear((y) => y + 1)}>
+            <span className="min-w-12 text-center text-lg font-semibold tabular-nums">
+              {currentYear}
+            </span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Next year"
+              onClick={() => setCurrentYear((y) => y + 1)}
+            >
               <ChevronRight />
             </Button>
             {currentYear !== new Date().getFullYear() && (
-              <Button
-                onClick={() => setCurrentYear(new Date().getFullYear())}
-                size="icon"
-                variant="secondary"
-              >
-                <Calendar />
+              <Button size="sm" onClick={() => setCurrentYear(new Date().getFullYear())}>
+                This year
               </Button>
             )}
           </div>
-        </div>
-
-        <div className="space-y-6">
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-6">
           <NetWorthChart ledger={ledger} year={currentYear} />
           <InflowOutflowChart ledger={ledger} year={currentYear} />
         </div>

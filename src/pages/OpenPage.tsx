@@ -1,17 +1,9 @@
 import { del, get, set } from "idb-keyval";
-import { ChevronRight, FolderOpen, Plus, X } from "lucide-react";
+import { FileText, FolderOpen, PiggyBank, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { RecentFile } from "@/App";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { createEmptyLedgerJSON } from "@/data/emptyLedger";
 import { useLedger } from "@/utils/useLedger";
 
@@ -45,72 +37,77 @@ export const OpenPage = () => {
   }, []);
 
   return (
-    <main className="flex grow items-center justify-center min-h-screen">
-      <Card className="w-[350px]">
-        <CardHeader>
-          <CardTitle>Open or Create Ledger</CardTitle>
-          <CardDescription>Manage your budget using the envelope method.</CardDescription>
-        </CardHeader>
-        <CardContent>
+    <main className="flex min-h-screen grow items-center justify-center bg-ground p-6">
+      <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-float">
+        <div className="flex items-center gap-3 px-6 pt-6 pb-5">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-positive-soft text-positive-ink">
+            <PiggyBank size={22} />
+          </div>
+          <div>
+            <h1 className="text-lg font-bold tracking-tight">Peanuts</h1>
+            <p className="text-sm text-ink-muted">Envelope budgeting, in a file you own.</p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 px-6 pb-6">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            Recently opened
+          </h2>
           {files.length > 0 ? (
-            <>
-              <div className="text-sm font-semibold mb-2">Recently opened</div>
-              {files.map((recentFile, idx) => (
-                <div key={idx} className="flex items-center gap-2 p-2 hover:bg-muted rounded-md">
-                  <div className="flex-1 min-w-0">
-                    {recentFile.ledgerName && (
-                      <div className="text-sm font-medium truncate">{recentFile.ledgerName}</div>
-                    )}
-                    <div className="text-xs font-mono text-muted-foreground truncate">
-                      {recentFile.fileHandle.name}
-                    </div>
-                  </div>
-                  <Button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeFile(recentFile);
-                    }}
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 shrink-0"
-                  >
-                    <X size={14} />
-                  </Button>
-                  <Button
+            <div className="-mx-3 flex flex-col">
+              {files.map((recentFile) => (
+                <div
+                  key={recentFile.fileHandle.name}
+                  className="group flex items-center rounded-lg transition-colors hover:bg-subtle"
+                >
+                  <button
+                    type="button"
                     onClick={() => openLedger(recentFile.fileHandle)}
-                    size="icon"
-                    variant="outline"
-                    className="h-8 w-8 shrink-0"
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left"
                   >
-                    <ChevronRight size={16} />
+                    <FileText size={16} className="shrink-0 text-ink-muted" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm font-semibold">
+                        {recentFile.ledgerName || recentFile.fileHandle.name}
+                      </span>
+                      {recentFile.ledgerName && (
+                        <span className="truncate text-xs text-ink-muted">
+                          {recentFile.fileHandle.name}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="mr-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    onClick={() => removeFile(recentFile)}
+                    aria-label={`Remove ${recentFile.fileHandle.name} from the list`}
+                    title="Remove from the list"
+                  >
+                    <X />
                   </Button>
                 </div>
               ))}
-            </>
-          ) : (
-            <div className="text-center py-6 text-muted-foreground text-sm">
-              <p>No recent files</p>
-              <p className="text-xs mt-1">
-                Open an existing ledger or create a new one to get started
-              </p>
             </div>
+          ) : (
+            <p className="py-2 text-sm text-ink-muted">
+              No ledgers yet. Open one, or start a new one.
+            </p>
           )}
-        </CardContent>
-        <CardFooter className="w-full">
-          <div className="flex gap-2 w-full">
-            <Button onClick={() => openLedger()}>
-              <FolderOpen size={16} /> Open Ledger
-            </Button>
-            <Button
-              onClick={() => createLedger(openLedger)}
-              className="ml-auto"
-              variant="secondary"
-            >
-              <Plus size={16} /> New
-            </Button>
-          </div>
-        </CardFooter>
-      </Card>
+        </div>
+
+        <div className="flex items-center gap-2 border-t border-line bg-ground/50 px-6 py-4">
+          <Button onClick={() => createLedger(openLedger)}>
+            <Plus />
+            New ledger
+          </Button>
+          <Button variant="primary" className="ml-auto" onClick={() => openLedger()}>
+            <FolderOpen />
+            Open ledger…
+          </Button>
+        </div>
+      </div>
     </main>
   );
 };

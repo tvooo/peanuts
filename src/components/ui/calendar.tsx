@@ -21,39 +21,33 @@ function Calendar({
         months: "flex flex-col sm:flex-row space-y-4 sm:space-x-4 sm:space-y-0",
         month: "relative space-y-4",
         month_caption: "flex justify-center pt-1 relative items-center h-7",
-        caption_label: "text-sm font-medium",
+        caption_label: "text-sm font-semibold",
         nav: "absolute top-4 left-4 right-0 flex items-center justify-between h-7 z-10",
         button_previous: cn(
-          buttonVariants({ variant: "outline" }),
-          "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100"
+          buttonVariants({ variant: "ghost", size: "icon-sm" })
         ),
         button_next: cn(
-          buttonVariants({ variant: "outline" }),
-          "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100"
+          buttonVariants({ variant: "ghost", size: "icon-sm" })
         ),
         month_grid: "w-full border-collapse",
         weekdays: "",
         weekday:
-          "text-muted-foreground font-normal text-[0.8rem] w-8 text-center",
+          "w-8 text-center text-xs font-semibold text-ink-muted",
         week: "",
         day: "p-0 text-center text-sm relative focus-within:relative focus-within:z-20",
         day_button: cn(
-          buttonVariants({ variant: "ghost" }),
-          "h-8 w-8 p-0 font-normal",
-          "aria-selected:opacity-100",
-          "aria-selected:bg-primary aria-selected:text-primary-foreground",
-          "aria-selected:hover:bg-primary aria-selected:hover:text-primary-foreground",
-          "aria-selected:focus:bg-primary aria-selected:focus:text-primary-foreground"
+          buttonVariants({ variant: "ghost", size: "icon-sm" }),
+          "size-8 font-normal text-ink tabular-nums"
         ),
         range_start: "day-range-start rounded-l-md",
         range_end: "day-range-end rounded-r-md",
-        selected: "[&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:hover:bg-primary [&>button]:hover:text-primary-foreground",
-        today: "[&>button]:bg-accent [&>button]:text-accent-foreground",
+        selected: "[&>button]:bg-selection [&>button]:font-semibold [&>button]:text-white [&>button]:hover:bg-selection [&>button]:hover:text-white",
+        today: "[&>button]:font-bold [&>button]:text-selection-ink",
         outside:
-          "text-muted-foreground opacity-50 aria-selected:bg-accent/50 aria-selected:text-muted-foreground aria-selected:opacity-30",
-        disabled: "text-muted-foreground opacity-50",
+          "[&>button]:text-ink-faint",
+        disabled: "opacity-50",
         range_middle:
-          "aria-selected:bg-accent aria-selected:text-accent-foreground rounded-none",
+          "rounded-none [&>button]:bg-selection-soft [&>button]:text-selection-ink",
         hidden: "invisible",
         ...classNames,
       }}

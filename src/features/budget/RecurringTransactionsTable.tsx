@@ -12,7 +12,7 @@ import { AmountCell, HeaderCell } from "@/components/Table";
 import { Button } from "@/components/ui/button";
 import type { Ledger } from "@/models/Ledger";
 import type { RecurringTemplate } from "@/models/RecurringTemplate";
-import { formatCurrency } from "@/utils/formatting";
+import { formatCurrency, formatDate } from "@/utils/formatting";
 import { RecurringTemplateModal } from "./RecurringTemplateModal";
 
 interface RecurringTransactionsTableProps {
@@ -216,7 +216,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
             <button
               type="button"
               onClick={onSortChange}
-              className="flex items-center gap-1 ml-auto hover:opacity-70"
+              className="ml-auto flex items-center gap-1 uppercase hover:text-ink"
             >
               Monthly avg {getSortIcon()}
             </button>
@@ -243,9 +243,9 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
   return (
     <>
       <table className="table w-full">
-        <thead className="sticky top-0 bg-card z-10">
+        <thead className="sticky top-0 bg-surface z-10">
           {table.getHeaderGroups().map((headerGroup) => (
-            <tr key={headerGroup.id} className="border-b border-stone-300">
+            <tr key={headerGroup.id} className="border-b border-line bg-ground/50">
               {headerGroup.headers.map((header) => {
                 const headerClasses =
                   header.id === "payee"
@@ -268,7 +268,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
           {/* Render templates grouped by the selected grouping */}
           {sortedGroupKeys.length === 0 ? (
             <tr>
-              <td colSpan={7} className="text-center py-12 text-muted-foreground">
+              <td colSpan={7} className="text-center py-12 text-ink-muted">
                 <p>No recurring transactions found</p>
               </td>
             </tr>
@@ -283,11 +283,11 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
 
               return (
                 <Fragment key={groupKey}>
-                  <tr className="border-b border-stone-200 bg-stone-50">
+                  <tr className="border-b border-line bg-ground/50">
                     <td colSpan={7} className="">
-                      <div className="py-2 px-3 pl-8 pr-2 text-sm font-bold flex justify-between items-center">
+                      <div className="py-2 px-3 pl-8 pr-2 text-sm font-semibold flex justify-between items-center">
                         <span>{groupKey}</span>
-                        <span className="font-mono text-muted-foreground">
+                        <span className="tabular-nums text-ink-muted">
                           {formatCurrency(groupMonthlyTotal)}/month
                         </span>
                       </div>
@@ -296,7 +296,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
                   {groupTemplates.map((template) => (
                     <tr
                       key={template.id}
-                      className="hover:bg-stone-100 rounded-md border-b border-stone-200 group cursor-pointer"
+                      className="hover:bg-subtle border-b border-line group cursor-pointer"
                       onClick={() => setEditingTemplate(template)}
                     >
                       <td className="py-2 px-3 pl-8 pr-2 text-sm align-middle">
@@ -304,7 +304,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
                           {template.payee?.name || "No payee"}
                           <Button
                             className="opacity-0 group-hover:opacity-100 py-0 h-auto"
-                            variant="link"
+                            variant="ghost"
                             size="sm"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -322,9 +322,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
                         {template.budget?.name || "-"}
                       </td>
                       <td className="py-2 px-3 pr-2 text-sm align-middle">
-                        <span className="text-xs text-muted-foreground">
-                          {template.scheduleDescription}
-                        </span>
+                        <span className="text-ink-muted">{template.scheduleDescription}</span>
                       </td>
                       <td className="py-2 px-3 pr-2 text-sm">
                         <AmountCell amount={template.amount} />
@@ -333,8 +331,8 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
                         <AmountCell amount={calculateMonthlyAmount(template)} />
                       </td>
                       <td className="py-2 pr-2 px-3 text-sm align-middle">
-                        <span className="text-xs text-muted-foreground">
-                          {template.nextOccurrence?.toLocaleDateString() ?? "—"}
+                        <span className="text-ink-muted tabular-nums">
+                          {template.nextOccurrence ? formatDate(template.nextOccurrence) : "—"}
                         </span>
                       </td>
                     </tr>

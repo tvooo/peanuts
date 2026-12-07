@@ -59,7 +59,8 @@ export class Account extends Model {
   @computed
   get uncategorizedTransactionCount(): number {
     if (!this.ledger) return 0;
-    return this.ledger.transactions.filter((t) => t.account === this && t.hasMissingCategory)
-      .length;
+    return this.ledger.transactions.filter(
+      (t) => t.account === this && t.hasMissingCategory && !t.isBlank
+    ).length;
   }
 }

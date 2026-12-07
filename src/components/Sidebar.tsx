@@ -35,10 +35,8 @@ type AccountType = "budget" | "tracking";
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-    isActive
-      ? "bg-secondary font-medium text-secondary-foreground"
-      : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+    "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors",
+    isActive ? "bg-surface font-semibold text-ink ring-1 ring-line" : "text-ink hover:bg-line/50"
   );
 
 export const Sidebar = observer(function Sidebar() {
@@ -49,16 +47,16 @@ export const Sidebar = observer(function Sidebar() {
   const archived = accounts.filter((a) => a.archived);
 
   return (
-    <aside className="flex h-screen w-60 shrink-0 flex-col border-r bg-card">
+    <aside className="flex h-screen w-60 shrink-0 flex-col">
       <div className="flex h-16 shrink-0 items-center gap-2 px-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-primary">
-          <PiggyBank size={18} color="white" />
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-positive-soft text-positive-ink">
+          <PiggyBank size={18} />
         </div>
         <strong className="truncate text-sm">{ledger?.name}</strong>
         <Button
           onClick={saveLedger}
           disabled={!ledger?.isDirty}
-          size="sm"
+          size="icon-sm"
           variant="ghost"
           className="relative ml-auto"
           title="Save (⌘S)"
@@ -66,7 +64,7 @@ export const Sidebar = observer(function Sidebar() {
         >
           <Save size={16} />
           {ledger?.isDirty && (
-            <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-orange-500" />
+            <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-issue" />
           )}
         </Button>
       </div>
@@ -125,8 +123,8 @@ const AccountGroup = observer(function AccountGroup({
 }) {
   return (
     <Collapsible defaultOpen={defaultOpen} className="group/collapsible">
-      <div className="group/header flex items-center px-2 text-xs font-medium text-muted-foreground">
-        <CollapsibleTrigger className="flex grow items-center gap-1.5 py-1 hover:text-foreground">
+      <div className="group/header flex items-center px-2.5 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+        <CollapsibleTrigger className="flex grow items-center gap-1.5 py-1 hover:text-ink">
           {Icon && <Icon size={14} />}
           {title}
           <ChevronDown
@@ -139,7 +137,7 @@ const AccountGroup = observer(function AccountGroup({
             type="button"
             onClick={onAdd}
             aria-label={`Add ${title.toLowerCase()} account`}
-            className="rounded-md p-1 opacity-0 transition-opacity hover:bg-secondary hover:text-foreground focus-visible:opacity-100 group-hover/header:opacity-100"
+            className="rounded-md p-1 opacity-0 transition-opacity hover:bg-line/50 hover:text-ink focus-visible:opacity-100 group-hover/header:opacity-100"
           >
             <Plus size={14} />
           </button>
@@ -150,7 +148,7 @@ const AccountGroup = observer(function AccountGroup({
           <button
             type="button"
             onClick={onAdd}
-            className="px-2 py-1.5 text-left text-xs text-muted-foreground underline hover:text-foreground"
+            className="px-2.5 py-1.5 text-left text-xs text-ink-muted underline hover:text-ink"
           >
             Add your first account
           </button>
@@ -165,14 +163,17 @@ const AccountGroup = observer(function AccountGroup({
               <span className="truncate">{account.name}</span>
               {account.uncategorizedTransactionCount > 0 && (
                 <span
-                  className="h-2 w-2 shrink-0 rounded-full bg-amber-500"
+                  className="h-2 w-2 shrink-0 rounded-full bg-issue"
                   title={`${account.uncategorizedTransactionCount} uncategorized`}
                 />
               )}
             </span>
             <Currency
               amount={account.currentBalance}
-              className={cn("shrink-0 text-xs", account.currentBalance < 0 && "text-red-600")}
+              className={cn(
+                "shrink-0 text-xs font-normal",
+                account.currentBalance < 0 && "text-negative-ink"
+              )}
             />
           </NavLink>
         ))}

@@ -3,7 +3,7 @@ import * as React from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { ranked, sameName } from "@/lib/rank";
 import { cn } from "@/lib/utils";
-import { focusNextField, inputClass } from "./fields";
+import { focusNextField, useFieldClass } from "./fields";
 
 /**
  * While typing, highlight the best match, so Tab takes it. Off: the typed text is taken as a
@@ -207,7 +207,7 @@ function ComboboxInner<T>(
       onClick={() => choose(optionId)}
       className={cn(
         "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
-        highlight === optionId ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
+        highlight === optionId ? "bg-selection-soft text-selection-ink" : "hover:bg-subtle",
         className
       )}
     >
@@ -216,6 +216,7 @@ function ComboboxInner<T>(
     </div>
   );
 
+  const fieldClass = useFieldClass();
   let previousGroup: string | undefined;
 
   return (
@@ -236,7 +237,7 @@ function ComboboxInner<T>(
             // biome-ignore lint/a11y/noAutofocus: callers opt in, e.g. a popover with one field
             autoFocus={autoFocus}
             placeholder={placeholder}
-            className={cn(inputClass, isNew && !editing && "pr-12")}
+            className={cn(fieldClass, isNew && !editing && "pr-12")}
             value={editing ? editing.text : (value?.label ?? "")}
             onFocus={(e) => {
               setEditing(initial());
@@ -257,7 +258,7 @@ function ComboboxInner<T>(
             }}
           />
           {isNew && !editing && (
-            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground text-xs">
+            <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-ink-muted text-xs">
               (new)
             </span>
           )}
@@ -295,9 +296,7 @@ function ComboboxInner<T>(
             return (
               <React.Fragment key={option.id}>
                 {heading && (
-                  <div className="px-2 pt-2 pb-1 font-medium text-muted-foreground text-xs">
-                    {heading}
-                  </div>
+                  <div className="px-2 pt-2 pb-1 font-medium text-ink-muted text-xs">{heading}</div>
                 )}
                 {renderOption(
                   option.id,
@@ -307,7 +306,7 @@ function ComboboxInner<T>(
                   </>,
                   <>
                     {query && option.group && (
-                      <span className="shrink-0 text-muted-foreground text-xs">{option.group}</span>
+                      <span className="shrink-0 text-ink-muted text-xs">{option.group}</span>
                     )}
                     {option.id === value?.id && (
                       <Check size={14} className="shrink-0" aria-label="Current" />
@@ -318,7 +317,7 @@ function ComboboxInner<T>(
             );
           })}
           {navigable.length === 0 && (
-            <div className="px-2 py-1.5 text-muted-foreground text-sm">No matches</div>
+            <div className="px-2 py-1.5 text-ink-muted text-sm">No matches</div>
           )}
         </div>
       </PopoverContent>

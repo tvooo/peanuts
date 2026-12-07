@@ -1,5 +1,5 @@
 import { startOfToday } from "date-fns";
-import { Archive, Eye, FileDown } from "lucide-react";
+import { Archive, Eye, FileDown, Plus } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -7,6 +7,8 @@ import { useNavigate, useParams } from "react-router";
 import { notify } from "@/app/toast";
 import { Currency } from "@/components/Currency";
 import { FilterBar } from "@/components/FilterBar";
+import { Figure, PageHeader, PageToolbar } from "@/components/Page";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toggleArchived } from "@/features/budget/accountCommands";
 import {
@@ -20,8 +22,6 @@ import { TransactionsTable } from "@/features/budget/TransactionsTable";
 import { transactionFilters } from "@/features/budget/transactionFilters";
 import { ImportStatementModal } from "@/features/import/ImportStatementModal";
 import { applyFilters, emptyFilterState } from "@/lib/filters";
-import { containerClass, surfaceClass } from "@/lib/layout";
-import { cn } from "@/lib/utils";
 import type { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
@@ -197,120 +197,121 @@ export const AccountPage = observer(function AccountPage() {
         }}
       >
         {isDraggingFile && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-white/80 pointer-events-none">
-            <div className="flex items-center gap-2 text-primary font-medium">
+          <div className="absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-selection bg-surface/80 pointer-events-none">
+            <div className="flex items-center gap-2 text-selection-ink font-semibold">
               <FileDown size={20} />
               Drop bank statement to import
             </div>
           </div>
         )}
-        {/* Fixed header - Account info */}
-        <div className={cn(containerClass, "flex justify-between items-center py-4 shrink-0")}>
-          <div className="flex items-center gap-3">
-            <h2 className="text-2xl font-bold">{currentAccount.name}</h2>
-            {currentAccount.type === "tracking" && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 text-sm font-medium">
-                <Eye size={14} />
-                Tracking
-              </span>
-            )}
-            {currentAccount.archived && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 text-sm font-medium">
-                <Archive size={14} />
-                Archived
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="text-right">
-              <div className="text-sm text-muted-foreground">Cleared</div>
-              <Currency className="block text-md" amount={currentAccount.clearedBalance} />
-            </div>
-            <div className="text-muted-foreground">+</div>
-            <div className="text-right">
-              <div className="text-sm text-muted-foreground">Uncleared</div>
-              <Currency className="block text-md" amount={currentAccount.unclearedBalance} />
-            </div>
-            <div className="text-muted-foreground">=</div>
-            <div className="text-right">
-              <div className="text-sm text-muted-foreground">Total</div>
-              <Currency
-                className="block text-md font-bold"
-                amount={currentAccount.currentBalance}
+        <PageHeader
+          title={currentAccount.name}
+          badges={
+            <>
+              {currentAccount.type === "tracking" && (
+                <Badge>
+                  <Eye />
+                  Tracking
+                </Badge>
+              )}
+              {currentAccount.archived && (
+                <Badge>
+                  <Archive />
+                  Archived
+                </Badge>
+              )}
+              {currentAccount.uncategorizedTransactionCount > 0 && (
+                <Badge tone="issue">
+                  {currentAccount.uncategorizedTransactionCount} uncategorized
+                </Badge>
+              )}
+            </>
+          }
+          actions={
+            <>
+              <Button onClick={() => toggleArchived(ledger, currentAccount)}>
+                <Archive />
+                {currentAccount.archived ? "Unarchive" : "Archive"}
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleImportFile(file);
+                  e.target.value = "";
+                }}
               />
-            </div>
-            <Button
-              variant={currentAccount.archived ? "default" : "outline"}
-              size="sm"
-              onClick={() => toggleArchived(ledger, currentAccount)}
-            >
-              <Archive size={16} />
-              {currentAccount.archived ? "Unarchive" : "Archive"}
-            </Button>
-          </div>
-        </div>
+              <Button onClick={() => fileInputRef.current?.click()}>
+                <FileDown />
+                Import
+              </Button>
+              <Button variant="primary" onClick={handleCreateNewTransaction}>
+                <Plus />
+                New transaction
+              </Button>
+            </>
+          }
+        >
+          <Figure label="Cleared">
+            <Currency amount={currentAccount.clearedBalance} />
+          </Figure>
+          <Figure label="Uncleared">
+            <Currency amount={currentAccount.unclearedBalance} />
+          </Figure>
+          <Figure label="Balance" className="font-bold">
+            <Currency amount={currentAccount.currentBalance} />
+          </Figure>
+        </PageHeader>
 
-        {/* Fixed header - Bulk actions and new transaction button */}
-        <div className={cn(containerClass, "flex justify-between items-center pb-4 shrink-0")}>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={handleSelectAll}>
-              Select All
+        <PageToolbar>
+          <FilterBar
+            spec={transactionFilters(currentAccount)}
+            state={filters}
+            onChange={setFilters}
+            placeholder="Search transactions…"
+          />
+          <div className="ml-auto flex items-center gap-2">
+            {visibleSelected.length > 0 && (
+              <>
+                <span className="text-[13px] text-ink-muted">
+                  {visibleSelected.length} selected
+                </span>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => removeEntries(visibleSelected)}
+                >
+                  Delete
+                </Button>
+              </>
+            )}
+            <Button variant="ghost" size="sm" onClick={handleSelectAll}>
+              Select all
             </Button>
-            <Button
-              variant="destructive"
-              disabled={visibleSelected.length === 0}
-              onClick={() => removeEntries(visibleSelected)}
-            >
-              Delete
-            </Button>
-            <FilterBar
-              spec={transactionFilters(currentAccount)}
-              state={filters}
-              onChange={setFilters}
-              placeholder="Search transactions..."
-            />
           </div>
-          <div className="flex gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleImportFile(file);
-                e.target.value = "";
-              }}
-            />
-            <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
-              <FileDown size={16} />
-              Import
-            </Button>
-            <Button onClick={handleCreateNewTransaction}>New Transaction</Button>
-          </div>
-        </div>
+        </PageToolbar>
 
-        {/* Scrollable table container */}
-        <div className={cn(containerClass, "flex-1 min-h-0 pb-6")}>
-          <div className={cn(surfaceClass, "h-full overflow-hidden")}>
-            <TransactionsTable
-              currentAccount={currentAccount}
-              ledger={ledger}
-              selectedIds={selectedIds}
-              onToggleSelection={handleToggleSelection}
-              onConvertTransactionToTransfer={handleConvertTransactionToTransfer}
-              onConvertTransferToTransaction={handleConvertTransferToTransaction}
-              autoEditTransactionId={autoEditTransactionId}
-              onAutoEditProcessed={() => setAutoEditTransactionId(null)}
-              onSelectionChange={setSelectedIds}
-              onSelectAll={handleSelectAll}
-              onDelete={removeEntries}
-              onNewTransaction={handleCreateNewTransaction}
-              onImportStatement={() => fileInputRef.current?.click()}
-              onRequestNewTransaction={createNewTransaction}
-              filters={filters}
-            />
-          </div>
+        <div className="min-h-0 flex-1">
+          <TransactionsTable
+            currentAccount={currentAccount}
+            ledger={ledger}
+            selectedIds={selectedIds}
+            onToggleSelection={handleToggleSelection}
+            onConvertTransactionToTransfer={handleConvertTransactionToTransfer}
+            onConvertTransferToTransaction={handleConvertTransferToTransaction}
+            autoEditTransactionId={autoEditTransactionId}
+            onAutoEditProcessed={() => setAutoEditTransactionId(null)}
+            onSelectionChange={setSelectedIds}
+            onSelectAll={handleSelectAll}
+            onDelete={removeEntries}
+            onNewTransaction={handleCreateNewTransaction}
+            onImportStatement={() => fileInputRef.current?.click()}
+            onRequestNewTransaction={createNewTransaction}
+            filters={filters}
+          />
         </div>
 
         <ImportStatementModal

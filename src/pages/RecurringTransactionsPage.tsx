@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { RRule } from "rrule";
 import { Currency } from "@/components/Currency";
+import { Figure, PageHeader, PageToolbar, toolbarFieldClass } from "@/components/Page";
 import { NativeSelect } from "@/components/ui/native-select";
 import { RecurringTemplateModal } from "@/features/budget/RecurringTemplateModal";
 import {
@@ -11,7 +12,6 @@ import {
   RecurringTransactionsTable,
   type SortOrder,
 } from "@/features/budget/RecurringTransactionsTable";
-import { containerClass, surfaceClass } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import type { Budget } from "@/models/Budget";
 import { PageLayout } from "@/PageLayout";
@@ -87,87 +87,73 @@ export const RecurringTransactionsPage = observer(() => {
 
   return (
     <PageLayout>
-      <div className="flex flex-col h-full">
-        {/* Fixed header - Title and summary */}
-        <div className={cn(containerClass, "flex justify-between items-center py-4 shrink-0")}>
-          <h2 className="text-2xl font-bold">Recurring Transactions</h2>
-          <div className="flex items-center gap-8">
-            <div>
-              <div className="text-sm text-muted-foreground">Monthly average</div>
-              <Currency className="block text-xl font-bold" amount={monthlyTotal} />
-            </div>
-            <div>
-              <div className="text-sm text-muted-foreground">Yearly total</div>
-              <Currency className="block text-xl font-bold" amount={yearlyTotal} />
-            </div>
-            <RecurringTemplateModal />
-          </div>
+      <PageHeader title="Recurring" actions={<RecurringTemplateModal />}>
+        <Figure label="Monthly average">
+          <Currency amount={monthlyTotal} />
+        </Figure>
+        <Figure label="Yearly total">
+          <Currency amount={yearlyTotal} />
+        </Figure>
+      </PageHeader>
+
+      <PageToolbar>
+        <div className="flex items-center gap-2 text-[13px] text-ink-muted">
+          Group by
+          <NativeSelect
+            aria-label="Group by"
+            className={cn(toolbarFieldClass, "w-auto")}
+            value={groupBy}
+            onChange={(e) => setGroupBy(e.target.value as GroupBy)}
+          >
+            <option value="recurrence">Recurrence</option>
+            <option value="category">Category</option>
+            <option value="account">Bank account</option>
+            <option value="flow">Inflow/Outflow</option>
+          </NativeSelect>
         </div>
-
-        {/* Fixed header - Filters. The divider spans the full viewport width. */}
-        <div className="border-b border-stone-200 shrink-0">
-          <div className={cn(containerClass, "py-4 flex gap-4 items-center")}>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Group by:</span>
-              <NativeSelect
-                className="w-[150px]"
-                value={groupBy}
-                onChange={(e) => setGroupBy(e.target.value as GroupBy)}
-              >
-                <option value="recurrence">Recurrence</option>
-                <option value="category">Category</option>
-                <option value="account">Bank account</option>
-                <option value="flow">Inflow/Outflow</option>
-              </NativeSelect>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Filter by recurrence:</span>
-              <NativeSelect
-                className="w-[150px]"
-                value={recurrenceFilter}
-                onChange={(e) => setRecurrenceFilter(e.target.value as RecurrenceFilter)}
-              >
-                <option value="all">All</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="biweekly">Biweekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-              </NativeSelect>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Filter by category:</span>
-              <NativeSelect
-                className="w-50"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-              >
-                <option value="all">All</option>
-                {uniqueBudgets.map((budget) => (
-                  <option key={budget.id} value={budget.id}>
-                    {budget.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-          </div>
+        <div className="flex items-center gap-2 text-[13px] text-ink-muted">
+          Recurrence
+          <NativeSelect
+            aria-label="Recurrence"
+            className={cn(toolbarFieldClass, "w-auto")}
+            value={recurrenceFilter}
+            onChange={(e) => setRecurrenceFilter(e.target.value as RecurrenceFilter)}
+          >
+            <option value="all">All</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="biweekly">Biweekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </NativeSelect>
         </div>
-
-        {/* Scrollable table container */}
-        <div className={cn(containerClass, "flex-1 min-h-0 py-6")}>
-          <div className={cn(surfaceClass, "h-full overflow-auto")}>
-            <RecurringTransactionsTable
-              ledger={ledger}
-              groupBy={groupBy}
-              sortOrder={sortOrder}
-              recurrenceFilter={recurrenceFilter}
-              categoryFilter={categoryFilter}
-              onSortChange={toggleSort}
-            />
-          </div>
+        <div className="flex items-center gap-2 text-[13px] text-ink-muted">
+          Category
+          <NativeSelect
+            aria-label="Category"
+            className={cn(toolbarFieldClass, "w-auto")}
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="all">All</option>
+            {uniqueBudgets.map((budget) => (
+              <option key={budget.id} value={budget.id}>
+                {budget.name}
+              </option>
+            ))}
+          </NativeSelect>
         </div>
+      </PageToolbar>
+
+      <div className="min-h-0 flex-1 overflow-auto">
+        <RecurringTransactionsTable
+          ledger={ledger}
+          groupBy={groupBy}
+          sortOrder={sortOrder}
+          recurrenceFilter={recurrenceFilter}
+          categoryFilter={categoryFilter}
+          onSortChange={toggleSort}
+        />
       </div>
     </PageLayout>
   );

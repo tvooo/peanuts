@@ -1,4 +1,5 @@
 import { startOfDay } from "date-fns";
+import { Plus } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -6,9 +7,11 @@ import { RRule } from "rrule";
 import { AmountInput } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
+import { Field, FieldSection } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -17,17 +20,24 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { Budget } from "@/models/Budget";
 import type { Payee } from "@/models/Payee";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
+import { formatDate } from "@/utils/formatting";
 import { processRecurringTemplates } from "@/utils/recurringTransactions";
 import { useLedger } from "@/utils/useLedger";
 import { budgetOption, budgetOptions, payeeOption } from "./entryOptions";
 import { addBudget, addPayee, isNewBudget, isNewPayee, newBudget, newPayee } from "./newEntries";
 
 type FrequencyType = "weekly" | "biweekly" | "monthly" | "yearly";
+
+const FREQUENCIES: [FrequencyType, string][] = [
+  ["weekly", "Weekly"],
+  ["biweekly", "Biweekly"],
+  ["monthly", "Monthly"],
+  ["yearly", "Yearly"],
+];
 
 const MONTHS = [
   "January",
@@ -55,6 +65,7 @@ const WEEKDAYS = [
 ];
 
 interface RecurringTemplateModalProps {
+  /** Controlled: the template being edited, null when closed. Uncontrolled (omitted): renders a "New template" button */
   template?: RecurringTemplate | null;
   onOpenChange?: (template: RecurringTemplate | null) => void;
 }
@@ -265,71 +276,48 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
   };
 
   // Render weekday selector
-  const renderWeekdaySelector = () => {
-    return (
-      <div className="flex gap-2">
-        {WEEKDAYS.map((weekday) => (
-          <button
-            key={weekday.value.weekday}
-            type="button"
-            onClick={() => setDayOfWeek(weekday.value.weekday)}
-            className={cn(
-              "h-9 flex-1 rounded-md text-sm font-medium transition-colors",
-              "hover:bg-accent hover:text-accent-foreground",
-              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-              dayOfWeek === weekday.value.weekday
-                ? "bg-primary text-primary-foreground"
-                : "bg-background border border-input"
-            )}
-          >
-            {weekday.label}
-          </button>
-        ))}
-      </div>
-    );
-  };
-
-  // Render day selector grid
-  const renderDaySelector = () => {
-    const days = Array.from({ length: 31 }, (_, i) => i + 1);
-
-    return (
-      <div className="grid grid-cols-7 gap-2">
-        {days.map((day) => (
-          <button
-            key={day}
-            type="button"
-            onClick={() => {
-              setDayOfMonth(day);
-              setIsLastDay(false);
-            }}
-            className={cn(
-              "h-9 w-9 rounded-md text-sm font-medium transition-colors",
-              "hover:bg-accent hover:text-accent-foreground",
-              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-              dayOfMonth === day && !isLastDay
-                ? "bg-primary text-primary-foreground"
-                : "bg-background border border-input"
-            )}
-          >
-            {day}
-          </button>
-        ))}
-        <button
+  const renderWeekdaySelector = () => (
+    <div className="flex gap-1.5">
+      {WEEKDAYS.map((weekday) => (
+        <Button
+          key={weekday.value.weekday}
           type="button"
-          onClick={() => setIsLastDay(true)}
-          className={cn(
-            "col-span-2 h-9 rounded-md text-sm font-medium transition-colors",
-            "hover:bg-accent hover:text-accent-foreground",
-            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-            isLastDay ? "bg-primary text-primary-foreground" : "bg-background border border-input"
-          )}
+          className="flex-1 px-0"
+          pressed={dayOfWeek === weekday.value.weekday}
+          onClick={() => setDayOfWeek(weekday.value.weekday)}
         >
-          Last day
-        </button>
-      </div>
-    );
-  };
+          {weekday.label}
+        </Button>
+      ))}
+    </div>
+  );
+
+  const renderDaySelector = () => (
+    <div className="grid grid-cols-7 gap-1.5">
+      {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+        <Button
+          key={day}
+          type="button"
+          className="px-0 tabular-nums"
+          pressed={dayOfMonth === day && !isLastDay}
+          onClick={() => {
+            setDayOfMonth(day);
+            setIsLastDay(false);
+          }}
+        >
+          {day}
+        </Button>
+      ))}
+      <Button
+        type="button"
+        className="col-span-4"
+        pressed={isLastDay}
+        onClick={() => setIsLastDay(true)}
+      >
+        Last day
+      </Button>
+    </div>
+  );
 
   return (
     <>
@@ -341,52 +329,38 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
           }
         }}
       >
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{isEditing ? "Edit" : "New"} Recurring Transaction</DialogTitle>
+            <DialogTitle>{isEditing ? "Edit" : "New"} recurring transaction</DialogTitle>
             <DialogDescription>
-              {isEditing ? "Update this" : "Create a"} recurring transaction template that will
-              automatically generate transactions based on a schedule.
+              Creates a transaction on each date of the schedule.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-6 py-4">
-            {/* Transaction Details Section */}
-            <div className="space-y-4">
-              <h3 className="font-semibold text-sm">Transaction Details</h3>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <label className="text-right text-sm" htmlFor="account">
-                  Account
-                </label>
-                <NativeSelect
-                  id="account"
-                  className="col-span-3"
-                  value={account?.id || ""}
-                  onChange={(e) => {
-                    const acc = ledger?.accounts.find((a) => a.id === e.target.value);
-                    setAccount(acc || null);
-                  }}
-                >
-                  <option value="">Select account...</option>
-                  {ledger?.accounts
-                    .filter((a) => !a.archived && a.type === "budget")
-                    .map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name}
-                      </option>
-                    ))}
-                </NativeSelect>
-              </div>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <label className="text-right text-sm" htmlFor="payee">
-                  Payee
-                </label>
-                <div className="col-span-3">
+          <DialogBody className="gap-6">
+            <FieldSection title="Transaction">
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Account">
+                  <NativeSelect
+                    value={account?.id || ""}
+                    onChange={(e) => {
+                      const acc = ledger?.accounts.find((a) => a.id === e.target.value);
+                      setAccount(acc || null);
+                    }}
+                  >
+                    <option value="">Choose an account</option>
+                    {ledger?.accounts
+                      .filter((a) => !a.archived && a.type === "budget")
+                      .map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </Field>
+                <Field label="Payee">
                   {ledger && (
                     <Combobox
-                      id="payee"
                       noun="payee"
                       options={ledger.payees
                         .slice()
@@ -401,17 +375,10 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                       placeholder="Payee"
                     />
                   )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <label htmlFor="category" className="text-right text-sm">
-                  Category
-                </label>
-                <div className="col-span-3">
+                </Field>
+                <Field label="Category">
                   {ledger && (
                     <Combobox
-                      id="category"
                       noun="category"
                       options={budgetOptions(ledger, { none: true })}
                       value={budget ? budgetOption(budget) : null}
@@ -421,164 +388,109 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                       placeholder="Category"
                     />
                   )}
-                </div>
+                </Field>
+                <Field label="Amount" hint="Negative for spending, e.g. −12,50">
+                  <AmountInput value={amount} onCommit={(cents) => setAmount(cents ?? 0)} />
+                </Field>
               </div>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <label htmlFor="amount" className="text-right text-sm">
-                  Amount
-                </label>
-                <AmountInput
-                  id="amount"
-                  className="col-span-3"
-                  title="Negative for spending, e.g. -12,50"
-                  value={amount}
-                  onCommit={(cents) => setAmount(cents ?? 0)}
-                />
-              </div>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <label htmlFor="note" className="text-right text-sm">
-                  Note
-                </label>
+              <Field label="Note">
                 <Input
-                  id="note"
                   type="text"
-                  className="col-span-3"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Optional note..."
+                  placeholder="Optional"
                 />
-              </div>
-            </div>
+              </Field>
+            </FieldSection>
 
-            {/* Schedule Section */}
-            <div className="space-y-4 border-t pt-4">
-              <h3 className="font-semibold text-sm">Schedule</h3>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <div className="text-right text-sm">Frequency</div>
-                <div className="col-span-3 grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant={frequency === "weekly" ? "default" : "outline"}
-                    onClick={() => setFrequency("weekly")}
-                  >
-                    Weekly
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={frequency === "biweekly" ? "default" : "outline"}
-                    onClick={() => setFrequency("biweekly")}
-                  >
-                    Biweekly
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={frequency === "monthly" ? "default" : "outline"}
-                    onClick={() => setFrequency("monthly")}
-                  >
-                    Monthly
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={frequency === "yearly" ? "default" : "outline"}
-                    onClick={() => setFrequency("yearly")}
-                  >
-                    Yearly
-                  </Button>
+            <FieldSection title="Schedule" className="border-t border-line pt-6">
+              <Field label="Repeats" group>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {FREQUENCIES.map(([value, label]) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      pressed={frequency === value}
+                      onClick={() => setFrequency(value)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
                 </div>
-              </div>
+              </Field>
 
               {frequency === "yearly" && (
-                <div className="grid grid-cols-4 items-center gap-4">
-                  <label htmlFor="month" className="text-right text-sm">
-                    Month
-                  </label>
+                <Field label="Month">
                   <NativeSelect
-                    id="month"
-                    className="col-span-3"
                     value={month}
                     onChange={(e) => setMonth(parseInt(e.target.value, 10))}
                   >
                     {MONTHS.map((m, idx) => (
-                      <option key={idx} value={idx + 1}>
+                      <option key={m} value={idx + 1}>
                         {m}
                       </option>
                     ))}
                   </NativeSelect>
-                </div>
+                </Field>
               )}
 
               {(frequency === "weekly" || frequency === "biweekly") && (
-                <div className="grid grid-cols-4 items-start gap-4">
-                  <div className="text-right text-sm mt-2">Day of week</div>
-                  <div className="col-span-3">{renderWeekdaySelector()}</div>
-                </div>
+                <Field label="Day of the week" group>
+                  {renderWeekdaySelector()}
+                </Field>
               )}
 
               {(frequency === "monthly" || frequency === "yearly") && (
-                <div className="grid grid-cols-4 items-start gap-4">
-                  <div className="text-right text-sm mt-2">Day of month</div>
-                  <div className="col-span-3">{renderDaySelector()}</div>
-                </div>
+                <Field label="Day of the month" group>
+                  {renderDaySelector()}
+                </Field>
               )}
 
-              <div className="grid grid-cols-4 items-center gap-4">
-                <div className="text-right text-sm">Start date</div>
-                <div className="col-span-3">
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Starts" group>
                   <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 items-center gap-4">
-                <div className="text-right text-sm">End date</div>
-                <div className="col-span-3 flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={hasEndDate}
-                    onChange={(e) => {
-                      setHasEndDate(e.target.checked);
-                      if (e.target.checked && !endDate) {
-                        setEndDate(new Date());
-                      }
-                    }}
-                    className="rounded"
-                  />
-                  {hasEndDate && (
-                    <div className="flex-1">
-                      <DatePicker aria-label="End date" value={endDate} onChange={setEndDate} />
-                    </div>
-                  )}
-                  {!hasEndDate && (
-                    <span className="text-sm text-muted-foreground">No end date</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Preview Section */}
-            <div className="space-y-2 border-t pt-4 bg-muted/30 -mx-6 px-6 py-4">
-              <h3 className="font-semibold text-sm">Preview</h3>
-              <div className="text-sm space-y-1">
-                <div>
-                  <span className="text-muted-foreground">Schedule: </span>
-                  <span className="font-medium">{previewInfo.text}</span>
-                </div>
-                {previewInfo.nextDate && (
-                  <div>
-                    <span className="text-muted-foreground">Next occurrence: </span>
-                    <span className="font-medium">{previewInfo.nextDate.toLocaleDateString()}</span>
+                </Field>
+                <Field label="Ends" group>
+                  <div className="flex h-9 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Has an end date"
+                      checked={hasEndDate}
+                      onChange={(e) => {
+                        setHasEndDate(e.target.checked);
+                        if (e.target.checked && !endDate) setEndDate(new Date());
+                      }}
+                      className="size-4 shrink-0 accent-selection"
+                    />
+                    {hasEndDate ? (
+                      <div className="flex-1">
+                        <DatePicker aria-label="End date" value={endDate} onChange={setEndDate} />
+                      </div>
+                    ) : (
+                      <span className="text-sm text-ink-muted">Never</span>
+                    )}
                   </div>
+                </Field>
+              </div>
+
+              <div className="rounded-lg bg-subtle px-4 py-3 text-sm">
+                <span className="font-semibold">{previewInfo.text}</span>
+                {previewInfo.nextDate && (
+                  <span className="text-ink-muted">
+                    {" "}
+                    · next on{" "}
+                    <span className="tabular-nums">{formatDate(previewInfo.nextDate)}</span>
+                  </span>
                 )}
               </div>
-            </div>
-          </div>
+            </FieldSection>
+          </DialogBody>
 
-          <DialogFooter className="flex !justify-between">
-            {isEditing ? (
+          <DialogFooter>
+            {isEditing && (
               <Button
                 variant="destructive"
+                className="mr-auto"
                 onClick={() => {
                   if (!ledger || !template) return;
                   runInAction(() => {
@@ -593,32 +505,29 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
               >
                 Delete
               </Button>
-            ) : (
-              <div />
             )}
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => resetForm()}>
-                Cancel
-              </Button>
-              <Button
-                onClick={isEditing ? handleUpdate : handleCreate}
-                disabled={!account || !previewInfo.isValid}
-              >
-                {isEditing ? "Update" : "Create"} Template
-              </Button>
-            </div>
+            <Button onClick={() => resetForm()}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={isEditing ? handleUpdate : handleCreate}
+              disabled={!account || !previewInfo.isValid}
+            >
+              {isEditing ? "Save" : "Create"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {!externalTemplate && (
+      {externalTemplate === undefined && (
         <Button
+          variant="primary"
           onClick={() => {
             setTemplate(new RecurringTemplate({ ledger: ledger!, id: null }));
             setStartDate(new Date());
           }}
         >
-          New Template
+          <Plus />
+          New template
         </Button>
       )}
     </>

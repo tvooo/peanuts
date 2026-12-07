@@ -3,9 +3,11 @@ import * as React from "react";
 import { AmountInput, outInFields } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
-import { FormInput } from "@/components/FormInput";
-import { FormActionButtons } from "@/components/Table";
+import { CellFields } from "@/components/fields";
+import { FormActionButtons, rowStyles } from "@/components/Table";
+import { Input } from "@/components/ui/input";
 import { useTransactionFormKeyboard } from "@/hooks/useTransactionFormKeyboard";
+import { cn } from "@/lib/utils";
 import type { Payee } from "@/models/Payee";
 import type { Transfer } from "@/models/Transfer";
 import { useLedger } from "@/utils/useLedger";
@@ -29,7 +31,7 @@ interface TransferFormRowProps {
   focusAccount?: boolean;
 }
 
-const rowClasses = "bg-amber-50/50 border-t-2 border-b-2 border-amber-200";
+const rowClasses = cn(rowStyles.formRow, "border-y-2");
 
 export const TransferFormRow = observer(function TransferFormRow({
   transfer,
@@ -89,65 +91,65 @@ export const TransferFormRow = observer(function TransferFormRow({
   });
 
   return (
-    <tr className={rowClasses} onKeyDown={handleKeyDown}>
-      <td className="p-1 pl-8" />
-      <td className="py-2 pr-2">
-        <DatePicker
-          ref={dateInputRef}
-          aria-label="Date"
-          className="tabular-nums"
-          value={transfer.date}
-          onChange={(date) => {
-            transfer.date = date;
-          }}
-        />
-      </td>
-      <td className="pr-2">
-        <Combobox
-          ref={accountInputRef}
-          aria-label="Account"
-          placeholder="Account"
-          options={payeeOptions(ledger, currentAccountId)}
-          value={otherAccount ? accountOption(otherAccount) : null}
-          onChange={chooseAccount}
-        />
-      </td>
-      <td className="pr-2">
-        {isCrossType ? (
-          <Combobox
-            ref={budgetInputRef}
-            aria-label="Category"
-            placeholder="Category"
-            options={budgetOptions(ledger)}
-            value={transfer.budget ? budgetOption(transfer.budget) : null}
-            onChange={(choice: BudgetChoice) => {
-              if (choice !== "split") transfer.budget = choice;
+    <CellFields value>
+      <tr className={rowClasses} onKeyDown={handleKeyDown}>
+        <td className="p-1 pl-8" />
+        <td className="py-2 pr-2">
+          <DatePicker
+            ref={dateInputRef}
+            aria-label="Date"
+            className="tabular-nums"
+            value={transfer.date}
+            onChange={(date) => {
+              transfer.date = date;
             }}
           />
-        ) : (
-          <div className="h-9 px-3 py-1 text-sm text-muted-foreground italic flex items-center">
-            Transfer
-          </div>
-        )}
-      </td>
-      <td className="pr-2">
-        <FormInput
-          aria-label="Note"
-          value={transfer.note}
-          onChange={(e) => {
-            transfer.note = e.target.value;
-          }}
-        />
-      </td>
-      <td className="pr-2">
-        <AmountInput aria-label="Out" {...amount.out} />
-      </td>
-      <td className="pr-2">
-        <AmountInput aria-label="In" {...amount.in} />
-      </td>
-      <td className="pr-2 text-center">
-        <FormActionButtons onSave={handleSave} onCancel={handleCancel} />
-      </td>
-    </tr>
+        </td>
+        <td className="pr-2">
+          <Combobox
+            ref={accountInputRef}
+            aria-label="Account"
+            placeholder="Account"
+            options={payeeOptions(ledger, currentAccountId)}
+            value={otherAccount ? accountOption(otherAccount) : null}
+            onChange={chooseAccount}
+          />
+        </td>
+        <td className="pr-2">
+          {isCrossType ? (
+            <Combobox
+              ref={budgetInputRef}
+              aria-label="Category"
+              placeholder="Category"
+              options={budgetOptions(ledger)}
+              value={transfer.budget ? budgetOption(transfer.budget) : null}
+              onChange={(choice: BudgetChoice) => {
+                if (choice !== "split") transfer.budget = choice;
+              }}
+            />
+          ) : (
+            <div className="flex h-7 items-center px-2 text-sm italic text-ink-muted">Transfer</div>
+          )}
+        </td>
+        <td className="pr-2">
+          <Input
+            aria-label="Note"
+            value={transfer.note}
+            onChange={(e) => {
+              transfer.note = e.target.value;
+            }}
+          />
+        </td>
+        <td className="pr-2">
+          <AmountInput aria-label="Out" {...amount.out} />
+        </td>
+        <td className="pr-2">
+          <AmountInput aria-label="In" {...amount.in} />
+        </td>
+        <td className="pr-6 text-center">
+          <FormActionButtons onSave={handleSave} onCancel={handleCancel} />
+        </td>
+      </tr>
+    </CellFields>
   );
 });

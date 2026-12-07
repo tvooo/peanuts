@@ -4,9 +4,11 @@ import * as React from "react";
 import { AmountInput, outInFields } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
-import { FormInput } from "@/components/FormInput";
-import { FormActionButtons } from "@/components/Table";
+import { CellFields } from "@/components/fields";
+import { FormActionButtons, rowStyles } from "@/components/Table";
+import { Input } from "@/components/ui/input";
 import { useTransactionFormKeyboard } from "@/hooks/useTransactionFormKeyboard";
+import { cn } from "@/lib/utils";
 import type { Payee } from "@/models/Payee";
 import type { Transaction } from "@/models/Transaction";
 import { useLedger } from "@/utils/useLedger";
@@ -29,7 +31,7 @@ interface TransactionFormRowProps {
   focusPayee?: boolean;
 }
 
-const rowClasses = "bg-amber-50/50 border-t-2 border-b-2 border-amber-200";
+const rowClasses = cn(rowStyles.formRow, "border-t-2");
 
 export const TransactionFormRow = observer(function TransactionFormRow({
   transaction,
@@ -75,7 +77,7 @@ export const TransactionFormRow = observer(function TransactionFormRow({
   const amount = outInFields(posting.amount, (cents) => posting.setAmount(cents));
 
   return (
-    <>
+    <CellFields value>
       <tr className={rowClasses} onKeyDown={handleKeyDown}>
         <td className="p-1 pl-8" />
         <td className="py-2 pr-2">
@@ -115,7 +117,7 @@ export const TransactionFormRow = observer(function TransactionFormRow({
           />
         </td>
         <td className="pr-2">
-          <FormInput
+          <Input
             aria-label="Note"
             value={posting.note}
             onChange={(e) => {
@@ -129,23 +131,23 @@ export const TransactionFormRow = observer(function TransactionFormRow({
         <td className="pr-2">
           <AmountInput aria-label="In" {...amount.in} />
         </td>
-        <td className="pr-2 text-center">
+        <td className="pr-6 text-center">
           <FormActionButtons onSave={handleSave} onCancel={handleCancel} />
         </td>
       </tr>
 
-      <tr className="bg-amber-50/50 border-b-2 border-amber-200">
+      <tr className={cn(rowStyles.formRow, "border-b-2")}>
         <td colSpan={8} className="py-1 pl-8 pr-2">
           <button
             type="button"
             onClick={() => transaction.addPosting()}
-            className="flex items-center gap-2 text-xs text-stone-600 hover:text-stone-900 transition-colors"
+            className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted transition-colors hover:text-ink"
           >
             <Split size={14} />
             Split Transaction
           </button>
         </td>
       </tr>
-    </>
+    </CellFields>
   );
 });

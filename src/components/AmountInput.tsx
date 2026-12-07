@@ -2,7 +2,7 @@ import * as React from "react";
 import { evaluateAmount } from "@/lib/amountExpression";
 import { cn } from "@/lib/utils";
 import { formatCurrencyInput } from "@/utils/formatting";
-import { inputClass } from "./fields";
+import { useFieldClass } from "./fields";
 
 interface AmountInputProps
   extends Omit<React.ComponentProps<"input">, "value" | "onChange" | "ref"> {
@@ -35,6 +35,8 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
       setText(null);
     };
 
+    const fieldClass = useFieldClass();
+
     return (
       <input
         ref={ref}
@@ -42,7 +44,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
         inputMode="decimal"
         autoComplete="off"
         placeholder="0,00"
-        className={cn(inputClass, "text-right font-mono tabular-nums", className)}
+        className={cn(fieldClass, "text-right tabular-nums", className)}
         value={text ?? display}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setText(e.target.value)}

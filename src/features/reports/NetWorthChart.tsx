@@ -4,7 +4,14 @@ import { observer } from "mobx-react-lite";
 import { useEffect, useMemo, useRef } from "react";
 import type { Ledger } from "@/models/Ledger";
 import { formatCurrency } from "@/utils/formatting";
-import { chartColors, drawTooltip, tidyAxis, tidyCurrencyAxis } from "./chartStyle";
+import {
+  chartColors,
+  currencyTick,
+  drawTooltip,
+  monthTick,
+  tidyAxis,
+  tidyCurrencyAxis,
+} from "./chartStyle";
 
 interface NetWorthChartProps {
   ledger: Ledger;
@@ -87,11 +94,8 @@ export const NetWorthChart = observer(function NetWorthChart({ ledger, year }: N
       .range([height, 0]);
 
     // Create axes
-    const xAxis = d3.axisBottom(xScale).ticks(12);
-    const yAxis = d3
-      .axisLeft(yScale)
-      .ticks(6)
-      .tickFormat((d) => formatCurrency(d.valueOf()));
+    const xAxis = d3.axisBottom(xScale).ticks(12).tickFormat(monthTick);
+    const yAxis = d3.axisLeft(yScale).ticks(6).tickFormat(currencyTick);
 
     // Grid lines first
     svg
@@ -182,7 +186,7 @@ export const NetWorthChart = observer(function NetWorthChart({ ledger, year }: N
   }, [data, year]);
 
   return (
-    <div className="rounded-xl border bg-card p-5 shadow-sm">
+    <div className="rounded-2xl border border-line bg-surface p-5">
       <h3 className="mb-4 text-base font-semibold">Net Worth</h3>
       <svg ref={svgRef} className="w-full"></svg>
     </div>
