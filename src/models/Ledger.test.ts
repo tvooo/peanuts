@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Account } from "./Account";
-import { Budget } from "./Budget";
+import { Budget, BudgetCategory } from "./Budget";
 import { Ledger } from "./Ledger";
 import { Payee } from "./Payee";
 import { RecurringTemplate } from "./RecurringTemplate";
@@ -163,5 +163,63 @@ describe("categories in tracking accounts", () => {
     });
     ledger.buildPayeeBudgetMap();
     expect(ledger.getLastBudgetForPayee(bank.id)).toBe(budget);
+  });
+});
+
+describe("moveBudget", () => {
+  function setup() {
+    const ledger = new Ledger();
+    const fixed = new BudgetCategory({ ledger, id: null });
+    const fun = new BudgetCategory({ ledger, id: null });
+    ledger.budgetCategories.push(fixed, fun);
+    const add = (name: string, category: BudgetCategory | null) => {
+      const budget = new Budget({ ledger, id: null });
+      budget.name = name;
+      budget.budgetCategory = category;
+      ledger._budgets.push(budget);
+      return budget;
+    };
+    const rent = add("Rent", fixed);
+    const power = add("Power", fixed);
+    const games = add("Games", fun);
+    const books = add("Books", fun);
+    const names = (category: BudgetCategory | null) =>
+      ledger.budgets.filter((b) => b.budgetCategory === category).map((b) => b.name);
+    return { ledger, fixed, fun, rent, power, games, books, names };
+  }
+
+  it("reorders within a group", () => {
+    const { ledger, fixed, rent, power, names } = setup();
+    ledger.moveBudget(rent, { after: power });
+    expect(names(fixed)).toEqual(["Power", "Rent"]);
+    ledger.moveBudget(rent, { before: power });
+    expect(names(fixed)).toEqual(["Rent", "Power"]);
+  });
+
+  it("changes nothing when dropped where it was", () => {
+    const { ledger, rent, power } = setup();
+    const version = ledger._version;
+    ledger.moveBudget(rent, { before: power });
+    ledger.moveBudget(power, { after: rent });
+    expect(ledger._version).toBe(version);
+  });
+
+  it("joins the group of the budget it is placed next to", () => {
+    const { ledger, fixed, fun, rent, books, names } = setup();
+    ledger.moveBudget(books, { before: rent });
+    expect(names(fixed)).toEqual(["Books", "Rent", "Power"]);
+    expect(names(fun)).toEqual(["Games"]);
+  });
+
+  it("goes to the top of a group, or into an empty one", () => {
+    const { ledger, fixed, fun, power, games, names } = setup();
+    ledger.moveBudget(power, { firstIn: fun });
+    expect(names(fun)).toEqual(["Power", "Games", "Books"]);
+    const empty = new BudgetCategory({ ledger, id: null });
+    ledger.moveBudget(games, { firstIn: empty });
+    expect(names(empty)).toEqual(["Games"]);
+    ledger.moveBudget(games, { firstIn: null });
+    expect(games.budgetCategory).toBeNull();
+    expect(names(fixed)).toEqual(["Rent"]);
   });
 });

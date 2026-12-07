@@ -1,5 +1,5 @@
 import { isSameMonth, subMonths } from "date-fns";
-import { Archive, CheckCircle2, Circle, Trash2 } from "lucide-react";
+import { Archive, CheckCircle2, ChevronRight, Circle, Trash2 } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { twJoin } from "tailwind-merge";
@@ -18,6 +18,7 @@ import type { Ledger } from "@/models/Ledger";
 import { formatCurrency, formatCurrencyInput } from "@/utils/formatting";
 import { ActivityPopover } from "./ActivityPopover";
 import { BudgetPanel } from "./BudgetPanel";
+import { useBudgetDragging, useBudgetRowDrag, useGroupDrop } from "./budgetDragAndDrop";
 import { budgetFilters } from "./budgetFilters";
 import { MoveMoneyPopover } from "./MoveMoneyPopover";
 
@@ -262,16 +263,33 @@ const BudgetRow = observer(function BudgetRow({
   onEdit: () => void;
   onCloseEdit: () => void;
 }) {
+  const ref = useRef<HTMLTableRowElement>(null);
+  const { edge, dragging } = useBudgetRowDrag(
+    ref,
+    budget,
+    ledger,
+    !isEditing && !budget.isArchived
+  );
   return (
     <tr
+      ref={ref}
       className={twJoin(
-        "cursor-pointer border-b border-line",
+        "relative cursor-pointer border-b border-line",
         budget.isArchived && "text-ink-muted",
+        dragging && "opacity-40",
         isSelected ? "bg-selection-soft" : "hover:bg-subtle"
       )}
       onClick={onSelect}
     >
       <td className="pl-8 align-middle">
+        {edge && (
+          <div
+            className={twJoin(
+              "pointer-events-none absolute right-6 left-8 z-1 h-0.5 rounded-full bg-selection",
+              edge === "top" ? "-top-px" : "-bottom-px"
+            )}
+          />
+        )}
         {budget.goal && (
           <div className="flex justify-end">
             <GoalIndicator goal={budget.goal} month={currentMonth} className="flex" />
@@ -308,33 +326,98 @@ const groupTotalClass = "py-2 text-right text-sm font-semibold tabular-nums text
 
 const GroupRow = observer(function GroupRow({
   children,
+  category,
   budgets,
   ledger,
   currentMonth,
+  collapsed,
+  onToggle,
 }: {
   children: React.ReactNode;
+  /** Null for "No group" */
+  category: BudgetCategory | null;
   budgets: Budget[];
   ledger: Ledger;
   currentMonth: Date;
+  collapsed: boolean;
+  /** Left out when there is nothing to collapse */
+  onToggle?: () => void;
 }) {
+  const ref = useRef<HTMLTableRowElement>(null);
+  const over = useGroupDrop(ref, category, ledger);
   const total = (amount: (budget: Budget) => number) =>
     formatCurrency(budgets.reduce((sum, budget) => sum + amount(budget), 0));
+  const name = category?.name ?? "No group";
   return (
-    <tr className="border-b border-line bg-ground/50">
-      <td className="pl-8" />
+    <tr
+      ref={ref}
+      className={cn(
+        "border-b border-line",
+        over ? "bg-selection-soft" : "bg-ground/50",
+        onToggle && "cursor-pointer"
+      )}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button,input")) return;
+        onToggle?.();
+      }}
+    >
+      <td className="pl-8">
+        {onToggle && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              aria-label={`${collapsed ? "Expand" : "Collapse"} ${name}`}
+              className="flex size-5 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-line/60 hover:text-ink"
+              onClick={onToggle}
+            >
+              <ChevronRight
+                size={14}
+                className={cn("transition-transform", !collapsed && "rotate-90")}
+              />
+            </button>
+          </div>
+        )}
+      </td>
       <td className="py-2 px-3 pr-2 text-sm font-semibold">{children}</td>
-      <td className={cn(groupTotalClass, "pr-5")}>
-        {total((b) => ledger.budgetAssignedForMonth(b, currentMonth))}
-      </td>
-      <td className={cn(groupTotalClass, "pr-5")}>
-        {total((b) => ledger.budgetActivityForMonth(b, currentMonth))}
-      </td>
-      <td className={cn(groupTotalClass, "pr-11")}>
-        {total((b) => ledger.budgetAvailableForMonth(b, currentMonth))}
-      </td>
+      {budgets.length > 0 ? (
+        <>
+          <td className={cn(groupTotalClass, "pr-5")}>
+            {total((b) => ledger.budgetAssignedForMonth(b, currentMonth))}
+          </td>
+          <td className={cn(groupTotalClass, "pr-5")}>
+            {total((b) => ledger.budgetActivityForMonth(b, currentMonth))}
+          </td>
+          <td className={cn(groupTotalClass, "pr-11")}>
+            {total((b) => ledger.budgetAvailableForMonth(b, currentMonth))}
+          </td>
+        </>
+      ) : (
+        <td colSpan={3} />
+      )}
     </tr>
   );
 });
+
+const COLLAPSED_GROUPS_KEY = "peanuts:collapsed-budget-groups";
+
+/** Ids of collapsed groups ("uncategorized" for No group), kept in the browser, not the ledger */
+function useCollapsedGroups() {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_GROUPS_KEY) ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (key: string) => {
+    const next = new Set(collapsed);
+    if (!next.delete(key)) next.add(key);
+    localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...next]));
+    setCollapsed(next);
+  };
+  return [collapsed, toggle] as const;
+}
 
 interface BudgetTableProps {
   ledger: Ledger;
@@ -350,6 +433,9 @@ export const BudgetTable = observer(function BudgetTable({
   const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
   const [editing, setEditing] = useState<{ budget: Budget; month: Date } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [collapsed, toggleCollapsed] = useCollapsedGroups();
+  const dragging = useBudgetDragging();
+  const filtering = filters.query.trim() !== "" || filters.enabledToggles.size > 0;
 
   // Handle Escape key to close panel
   useEffect(() => {
@@ -368,18 +454,19 @@ export const BudgetTable = observer(function BudgetTable({
   );
   const active = visible.filter((budget) => !budget.isArchived);
   const archived = visible.filter((budget) => budget.isArchived);
+  // Empty groups show unless filtering, so envelopes can be dragged in; No group only while dragging
   const groups = [
     ...ledger.budgetCategories.map((category) => ({
       key: category.id,
-      header: <CategoryHeader category={category} ledger={ledger} />,
+      category,
       budgets: active.filter((budget) => budget.budgetCategory === category),
     })),
     {
       key: "uncategorized",
-      header: "No group",
+      category: null,
       budgets: active.filter((budget) => !budget.budgetCategory),
     },
-  ].filter((group) => group.budgets.length > 0);
+  ].filter((group) => group.budgets.length > 0 || (group.category ? !filtering : dragging));
 
   const row = (budget: Budget) => (
     <BudgetRow
@@ -417,14 +504,30 @@ export const BudgetTable = observer(function BudgetTable({
             </tr>
           </thead>
           <tbody>
-            {groups.map((group) => (
-              <Fragment key={group.key}>
-                <GroupRow budgets={group.budgets} ledger={ledger} currentMonth={currentMonth}>
-                  {group.header}
-                </GroupRow>
-                {group.budgets.map(row)}
-              </Fragment>
-            ))}
+            {groups.map((group) => {
+              // While filtering, every match shows
+              const isCollapsed = !filtering && collapsed.has(group.key);
+              const canCollapse = !filtering && group.budgets.length > 0;
+              return (
+                <Fragment key={group.key}>
+                  <GroupRow
+                    category={group.category}
+                    budgets={group.budgets}
+                    ledger={ledger}
+                    currentMonth={currentMonth}
+                    collapsed={isCollapsed}
+                    onToggle={canCollapse ? () => toggleCollapsed(group.key) : undefined}
+                  >
+                    {group.category ? (
+                      <CategoryHeader category={group.category} ledger={ledger} />
+                    ) : (
+                      "No group"
+                    )}
+                  </GroupRow>
+                  {!isCollapsed && group.budgets.map(row)}
+                </Fragment>
+              );
+            })}
             {archived.length > 0 && (
               <tr className="border-b border-line">
                 <td className="p-1 pl-8" />
