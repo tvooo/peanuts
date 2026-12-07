@@ -93,6 +93,16 @@ describe("conversions", () => {
     expect(transaction.amount).toBe(1000);
   });
 
+  it("gives a transaction in a tracking account no category", () => {
+    const { ledger, account, transfer } = setup();
+    account.type = "tracking";
+    transfer.budget = new Budget({ ledger, id: null });
+    const payee = new Payee({ ledger, id: null });
+    ledger.payeeBudgetMap.set(payee.id, new Budget({ ledger, id: null }));
+    const transaction = transferToTransaction(ledger, account, transfer, payee);
+    expect(transaction.postings[0]!.budget).toBeNull();
+  });
+
   it("gives a converted transfer the chosen payee and its last category", () => {
     const { ledger, account, transfer } = setup();
     const payee = new Payee({ ledger, id: null });

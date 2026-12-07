@@ -755,17 +755,16 @@ export class Ledger {
     });
 
     sortedTransactions.forEach((t) => {
-      if (t.payee && t.postings.length > 0 && t.postings[0].budget) {
-        this.payeeBudgetMap.set(t.payee.id, t.postings[0].budget);
-      }
+      this.updatePayeeBudget(t);
     });
   }
 
   /**
    * Updates the payee -> budget mapping for a transaction.
-   * Call this when a transaction is saved.
+   * Call this when a transaction is saved. Tracking accounts don't count: their categories have no effect.
    */
   updatePayeeBudget(transaction: Transaction) {
+    if (!transaction.needsCategory) return;
     if (transaction.payee && transaction.postings.length > 0 && transaction.postings[0].budget) {
       this.payeeBudgetMap.set(transaction.payee.id, transaction.postings[0].budget);
     }

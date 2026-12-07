@@ -13,7 +13,17 @@ import {
   SelectionCheckboxCell,
   StatusToggleCell,
 } from "@/components/Table";
+import type { Budget } from "@/models/Budget";
 import type { Transaction } from "@/models/Transaction";
+
+function PostingBudget({ budget }: { budget: Budget | null }) {
+  return (
+    <BudgetCell isInflow={budget?.isToBeBudgeted}>
+      {budget?.isToBeBudgeted && <ArrowDownToLine className="inline-block mr-1.5" size={14} />}
+      {budget?.isToBeBudgeted ? "Inflow" : budget?.name}
+    </BudgetCell>
+  );
+}
 
 interface TransactionRowProps {
   transaction: Transaction;
@@ -62,14 +72,9 @@ export const TransactionRow = observer(function TransactionRow({
           {transaction.payee?.name}
         </td>
         <td className={twJoin(rowStyles.cellBase, "truncate")} onClick={onClick}>
-          <BudgetCell isInflow={transaction.postings[0]?.budget?.isToBeBudgeted}>
-            {transaction.postings[0]?.budget?.isToBeBudgeted && (
-              <ArrowDownToLine className="inline-block mr-1.5" size={14} />
-            )}
-            {transaction.postings[0]?.budget?.isToBeBudgeted
-              ? "Inflow"
-              : transaction.postings[0]?.budget?.name}
-          </BudgetCell>
+          {transaction.needsCategory && (
+            <PostingBudget budget={transaction.postings[0]?.budget ?? null} />
+          )}
         </td>
         <td className={twJoin(rowStyles.cellBase, "truncate")} onClick={onClick}>
           {transaction.postings[0]?.note}
@@ -203,12 +208,7 @@ export const TransactionRow = observer(function TransactionRow({
               </div>
             </td>
             <td className="py-1 px-3 pr-2 text-sm truncate" onClick={onClick}>
-              <BudgetCell isInflow={posting.budget?.isToBeBudgeted}>
-                {posting.budget?.isToBeBudgeted && (
-                  <ArrowDownToLine className="inline-block mr-1.5" size={14} />
-                )}
-                {posting.budget?.isToBeBudgeted ? "Inflow" : posting.budget?.name}
-              </BudgetCell>
+              {transaction.needsCategory && <PostingBudget budget={posting.budget} />}
             </td>
             <td className="py-1 px-3 pr-2 text-sm text-ink-muted truncate" onClick={onClick}>
               {posting.note}
