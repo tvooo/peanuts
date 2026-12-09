@@ -1,0 +1,10 @@
+{"cases":[
+{"id":"inflow","kind":"id","prefix":"b","input":"inflow","expect":"b_8fbc7442f6d2a3dafaba974c42df9eda"},
+{"id":"file","kind":"id","prefix":"t","input":"file|clx8k2j3h0000qz8r5v1w2y3z","expect":"t_7df90fd71dc7d759fe14016a04c0aabb"},
+{"id":"occurrence","kind":"id","prefix":"t","input":"occurrence|r_00000000000000000000000000000001|2026-12-01","expect":"t_086c79a3ad2f5d48dd07b994292be348"},
+{"id":"template","kind":"id","prefix":"r","input":"template|t_00000000000000000000000000000001","expect":"r_dab940c1e28576df155cfbae6f782a10"},
+{"id":"import","kind":"id","prefix":"t","input":"import|a_00000000000000000000000000000001|2026-12-01|-1234|1","expect":"t_5690e1dfdc25062231adcf3f621c7e0d"},
+{"id":"convert-transaction","kind":"id","prefix":"x","input":"convert|t_00000000000000000000000000000001","expect":"x_20ebad9dcb42c797c004f80ca10579e4"},
+{"id":"convert-transfer","kind":"id","prefix":"t","input":"convert|x_00000000000000000000000000000001","expect":"t_7299bb489f1c37adb7172736cc20584e"},
+{"id":"utf8","kind":"id","prefix":"p","input":"file|Café","expect":"p_7c2628d8db0b704a379b2d205e615555"}
+]}
