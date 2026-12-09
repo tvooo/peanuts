@@ -1,0 +1,601 @@
+{
+  "version": 3,
+  "name": "Fresh start",
+  "accounts": [
+    {
+      "id": "acc2",
+      "name": "Girokonto",
+      "type": "budget",
+      "archived": false
+    },
+    {
+      "id": "acc3",
+      "name": "Old wallet",
+      "type": "budget",
+      "archived": true
+    },
+    {
+      "id": "acc4",
+      "name": "Pension fund",
+      "type": "tracking",
+      "archived": false
+    }
+  ],
+  "budget_categories": [
+    {
+      "id": "grp5",
+      "name": "Bills"
+    },
+    {
+      "id": "grp8",
+      "name": "Living"
+    },
+    {
+      "id": "grp11",
+      "name": "Empty group"
+    }
+  ],
+  "budgets": [
+    {
+      "id": "env1",
+      "name": "To Be Budgeted",
+      "budget_category_id": null,
+      "is_to_be_budgeted": true,
+      "is_archived": false,
+      "is_favorited": false,
+      "note": ""
+    },
+    {
+      "id": "env6",
+      "name": "Rent",
+      "budget_category_id": "grp5",
+      "is_to_be_budgeted": false,
+      "is_archived": false,
+      "is_favorited": false,
+      "note": ""
+    },
+    {
+      "id": "env7",
+      "name": "Phone",
+      "budget_category_id": "grp5",
+      "is_to_be_budgeted": false,
+      "is_archived": false,
+      "is_favorited": false,
+      "note": ""
+    },
+    {
+      "id": "env9",
+      "name": "Food",
+      "budget_category_id": "grp8",
+      "is_to_be_budgeted": false,
+      "is_archived": false,
+      "is_favorited": false,
+      "note": ""
+    },
+    {
+      "id": "env10",
+      "name": "Fun",
+      "budget_category_id": "grp8",
+      "is_to_be_budgeted": false,
+      "is_archived": false,
+      "is_favorited": false,
+      "note": ""
+    },
+    {
+      "id": "env12",
+      "name": "Buffer",
+      "budget_category_id": null,
+      "is_to_be_budgeted": false,
+      "is_archived": false,
+      "is_favorited": false,
+      "note": "No group"
+    }
+  ],
+  "payees": [
+    {
+      "id": "pay13",
+      "name": "Lidl",
+      "import_names": [
+        "LIDL DIENSTL GMBH"
+      ]
+    },
+    {
+      "id": "pay20",
+      "name": "Wohnbau eG",
+      "import_names": []
+    },
+    {
+      "id": "pay33",
+      "name": "Kino am Markt",
+      "import_names": []
+    },
+    {
+      "id": "pay36",
+      "name": "Freenet",
+      "import_names": []
+    },
+    {
+      "id": "pay39",
+      "name": "Arbeitgeber GmbH",
+      "import_names": []
+    },
+    {
+      "id": "pay44",
+      "name": "Kaufhaus",
+      "import_names": []
+    },
+    {
+      "id": "pay49",
+      "name": "Unknown shop",
+      "import_names": []
+    },
+    {
+      "id": "pay52",
+      "name": "Späti",
+      "import_names": []
+    }
+  ],
+  "transactions": [
+    {
+      "id": "txn15",
+      "account_id": "acc2",
+      "payee_id": null,
+      "transaction_posting_ids": [
+        "pst14"
+      ],
+      "status": "cleared",
+      "date": "2026-11-01",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn17",
+      "account_id": "acc3",
+      "payee_id": null,
+      "transaction_posting_ids": [
+        "pst16"
+      ],
+      "status": "cleared",
+      "date": "2026-11-01",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn19",
+      "account_id": "acc4",
+      "payee_id": null,
+      "transaction_posting_ids": [
+        "pst18"
+      ],
+      "status": "cleared",
+      "date": "2026-11-01",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn23",
+      "account_id": "acc2",
+      "payee_id": "pay20",
+      "transaction_posting_ids": [
+        "pst22"
+      ],
+      "status": "cleared",
+      "date": "2026-11-01",
+      "recurring_template_id": "rec21",
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn25",
+      "account_id": "acc2",
+      "payee_id": "pay20",
+      "transaction_posting_ids": [
+        "pst24"
+      ],
+      "status": "cleared",
+      "date": "2026-12-01",
+      "recurring_template_id": "rec21",
+      "import_id": "2026-12-01|-60000|1",
+      "import_payee": "WOHNBAU EG"
+    },
+    {
+      "id": "txn27",
+      "account_id": "acc2",
+      "payee_id": "pay20",
+      "transaction_posting_ids": [
+        "pst26"
+      ],
+      "status": "open",
+      "date": "2027-01-01",
+      "recurring_template_id": "rec21",
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn29",
+      "account_id": "acc2",
+      "payee_id": "pay13",
+      "transaction_posting_ids": [
+        "pst28"
+      ],
+      "status": "cleared",
+      "date": "2026-11-04",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn31",
+      "account_id": "acc2",
+      "payee_id": "pay13",
+      "transaction_posting_ids": [
+        "pst30"
+      ],
+      "status": "cleared",
+      "date": "2026-11-11",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn34",
+      "account_id": "acc2",
+      "payee_id": "pay33",
+      "transaction_posting_ids": [
+        "pst32"
+      ],
+      "status": "cleared",
+      "date": "2026-11-14",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn37",
+      "account_id": "acc2",
+      "payee_id": "pay36",
+      "transaction_posting_ids": [
+        "pst35"
+      ],
+      "status": "cleared",
+      "date": "2026-11-20",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn40",
+      "account_id": "acc2",
+      "payee_id": "pay39",
+      "transaction_posting_ids": [
+        "pst38"
+      ],
+      "status": "cleared",
+      "date": "2026-11-27",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn45",
+      "account_id": "acc2",
+      "payee_id": "pay44",
+      "transaction_posting_ids": [
+        "pst41",
+        "pst42",
+        "pst43"
+      ],
+      "status": "open",
+      "date": "2026-12-02",
+      "recurring_template_id": null,
+      "import_id": "2026-12-02|-5000|1",
+      "import_payee": "KAUFHAUS"
+    },
+    {
+      "id": "txn47",
+      "account_id": "acc2",
+      "payee_id": "pay13",
+      "transaction_posting_ids": [
+        "pst46"
+      ],
+      "status": "open",
+      "date": "2026-12-04",
+      "recurring_template_id": null,
+      "import_id": "2026-12-04|-3810|1",
+      "import_payee": "LIDL DIENSTL GMBH"
+    },
+    {
+      "id": "txn50",
+      "account_id": "acc2",
+      "payee_id": "pay49",
+      "transaction_posting_ids": [
+        "pst48"
+      ],
+      "status": "open",
+      "date": "2026-12-06",
+      "recurring_template_id": null,
+      "import_id": "2026-12-06|-1490|1",
+      "import_payee": "UNKNOWN SHOP"
+    },
+    {
+      "id": "txn53",
+      "account_id": "acc2",
+      "payee_id": "pay52",
+      "transaction_posting_ids": [
+        "pst51"
+      ],
+      "status": "open",
+      "date": "2026-12-08",
+      "recurring_template_id": null,
+      "import_id": "2026-12-08|-9500|1",
+      "import_payee": "SPÄTI"
+    },
+    {
+      "id": "txn55",
+      "account_id": "acc2",
+      "payee_id": "pay36",
+      "transaction_posting_ids": [
+        "pst54"
+      ],
+      "status": "open",
+      "date": "2026-12-20",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    },
+    {
+      "id": "txn59",
+      "account_id": "acc4",
+      "payee_id": null,
+      "transaction_posting_ids": [
+        "pst58"
+      ],
+      "status": "cleared",
+      "date": "2026-11-30",
+      "recurring_template_id": null,
+      "import_id": null,
+      "import_payee": null
+    }
+  ],
+  "transaction_postings": [
+    {
+      "id": "pst14",
+      "budget_id": "env1",
+      "amount": 120000,
+      "note": "Starting balance"
+    },
+    {
+      "id": "pst16",
+      "budget_id": "env1",
+      "amount": 4000,
+      "note": "Starting balance"
+    },
+    {
+      "id": "pst18",
+      "budget_id": null,
+      "amount": 310000,
+      "note": "Starting balance"
+    },
+    {
+      "id": "pst22",
+      "budget_id": "env6",
+      "amount": -60000,
+      "note": ""
+    },
+    {
+      "id": "pst24",
+      "budget_id": "env6",
+      "amount": -60000,
+      "note": ""
+    },
+    {
+      "id": "pst26",
+      "budget_id": "env6",
+      "amount": -60000,
+      "note": ""
+    },
+    {
+      "id": "pst28",
+      "budget_id": "env9",
+      "amount": -4230,
+      "note": ""
+    },
+    {
+      "id": "pst30",
+      "budget_id": "env9",
+      "amount": -5785,
+      "note": ""
+    },
+    {
+      "id": "pst32",
+      "budget_id": "env10",
+      "amount": -2400,
+      "note": ""
+    },
+    {
+      "id": "pst35",
+      "budget_id": "env7",
+      "amount": -1999,
+      "note": ""
+    },
+    {
+      "id": "pst38",
+      "budget_id": "env1",
+      "amount": 185000,
+      "note": "Salary"
+    },
+    {
+      "id": "pst41",
+      "budget_id": "env9",
+      "amount": -1850,
+      "note": "Snacks"
+    },
+    {
+      "id": "pst42",
+      "budget_id": "env10",
+      "amount": -2200,
+      "note": "Board game"
+    },
+    {
+      "id": "pst43",
+      "budget_id": "env12",
+      "amount": -950,
+      "note": "Umbrella"
+    },
+    {
+      "id": "pst46",
+      "budget_id": "env9",
+      "amount": -3810,
+      "note": ""
+    },
+    {
+      "id": "pst48",
+      "budget_id": null,
+      "amount": -1490,
+      "note": ""
+    },
+    {
+      "id": "pst51",
+      "budget_id": "env10",
+      "amount": -9500,
+      "note": ""
+    },
+    {
+      "id": "pst54",
+      "budget_id": "env7",
+      "amount": -1999,
+      "note": ""
+    },
+    {
+      "id": "pst58",
+      "budget_id": null,
+      "amount": 1240,
+      "note": "Market value"
+    }
+  ],
+  "recurring_templates": [
+    {
+      "id": "rec21",
+      "rrule_string": "FREQ=MONTHLY;BYMONTHDAY=1",
+      "last_generated_date": "2027-01-01",
+      "start_date": "2026-11-01",
+      "end_date": null,
+      "account_id": "acc2",
+      "amount": -60000,
+      "budget_id": "env6",
+      "payee_id": "pay20",
+      "note": ""
+    }
+  ],
+  "assignments": [
+    {
+      "id": "asg62",
+      "date": "2026-11-01",
+      "budget_id": "env6",
+      "amount": 60000
+    },
+    {
+      "id": "asg63",
+      "date": "2026-11-01",
+      "budget_id": "env7",
+      "amount": 2000
+    },
+    {
+      "id": "asg64",
+      "date": "2026-11-01",
+      "budget_id": "env9",
+      "amount": 25000
+    },
+    {
+      "id": "asg65",
+      "date": "2026-11-01",
+      "budget_id": "env10",
+      "amount": 8000
+    },
+    {
+      "id": "asg66",
+      "date": "2026-11-01",
+      "budget_id": "env12",
+      "amount": 10000
+    },
+    {
+      "id": "asg67",
+      "date": "2026-12-01",
+      "budget_id": "env6",
+      "amount": 60000
+    },
+    {
+      "id": "asg68",
+      "date": "2026-12-01",
+      "budget_id": "env9",
+      "amount": 25000
+    },
+    {
+      "id": "asg69",
+      "date": "2026-12-01",
+      "budget_id": "env10",
+      "amount": -2000
+    },
+    {
+      "id": "asg70",
+      "date": "2026-12-01",
+      "budget_id": "env7",
+      "amount": 5000
+    },
+    {
+      "id": "asg71",
+      "date": "2026-12-01",
+      "budget_id": "env1",
+      "amount": -5000
+    }
+  ],
+  "transfers": [
+    {
+      "id": "trf56",
+      "from_account_id": "acc3",
+      "to_account_id": "acc2",
+      "amount": 4000,
+      "from_status": "cleared",
+      "to_status": "cleared",
+      "date": "2026-12-01",
+      "note": "Emptied the old wallet",
+      "budget_id": null,
+      "from_import_id": null,
+      "to_import_id": null
+    },
+    {
+      "id": "trf57",
+      "from_account_id": "acc2",
+      "to_account_id": "acc4",
+      "amount": 10000,
+      "from_status": "open",
+      "to_status": "open",
+      "date": "2026-12-03",
+      "note": "Pension contribution, no envelope",
+      "budget_id": null,
+      "from_import_id": null,
+      "to_import_id": null
+    }
+  ],
+  "goals": [
+    {
+      "id": "gol60",
+      "type": "available",
+      "target_amount": 100000,
+      "budget_id": "env12",
+      "is_archived": false,
+      "created_at": "2026-11-01"
+    },
+    {
+      "id": "gol61",
+      "type": "monthly_assignment",
+      "target_amount": 8000,
+      "budget_id": "env10",
+      "is_archived": true,
+      "created_at": "2026-11-01"
+    }
+  ]
+}

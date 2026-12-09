@@ -2,6 +2,14 @@
 
 This directory contains utility scripts for Peanuts Budget.
 
+## Sample ledgers (sample-ledgers.ts)
+
+Writes three made-up ledgers to `samples/`: `solo` (one person, 2024–2026), `household` (a shared budget with a child, a mortgage and a car, 2025–2026) and `starter` (two months, with the odd cases). They're in file format v3, so opening one runs the migrations, and the migration tests run on them. The output is the same on every run.
+
+```bash
+npx tsx scripts/sample-ledgers.ts
+```
+
 ## Migration Scripts
 
 ### Payee Migration (migrate-payee-to-transaction.ts)
