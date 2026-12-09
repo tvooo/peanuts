@@ -4,7 +4,7 @@ How scheduled / recurring transactions work in Peanuts.
 
 ## Model
 
-A **`RecurringTemplate`** (`src/models/RecurringTemplate.ts`) describes a
+A **`RecurringTemplate`** (`apps/web/src/models/RecurringTemplate.ts`) describes a
 repeating transaction:
 
 | Field | Meaning |
@@ -27,7 +27,7 @@ clamped to `endDate`).
 ## Generation
 
 All generation goes through `processRecurringTemplates(ledger, now?)`
-(`src/utils/recurringTransactions.ts`).
+(`apps/web/src/utils/recurringTransactions.ts`).
 
 ### Invariant
 
@@ -80,7 +80,7 @@ if anything was created: ledger.incrementVersion()   // marks dirty -> auto-save
   dirty and gets persisted by auto-save. (The `useRecurringTransactions` hook no
   longer does the initial run, precisely to avoid running before the reaction
   exists.)
-- **Across midnight:** `useRecurringTransactions` (`src/hooks/`) polls once a
+- **Across midnight:** `useRecurringTransactions` (`apps/web/src/hooks/`) polls once a
   minute and re-runs generation when the calendar day changes, so a
   long-running session still picks up newly-due occurrences.
 
@@ -89,7 +89,7 @@ if anything was created: ledger.incrementVersion()   // marks dirty -> auto-save
 `lastGeneratedDate` is serialized as a plain `YYYY-MM-DD` string
 (`last_generated_date`) via the shared `serializeDate`/`deserializeDate` helpers.
 
-The **v3 migration** (`src/models/migrations.ts`) converts existing ledgers:
+The **v3 migration** (`apps/web/src/models/migrations.ts`) converts existing ledgers:
 for each template it seeds `last_generated_date` from the latest date among that
 template's existing transactions (or `null` if none) and drops the obsolete
 `next_scheduled_date`. This guarantees no existing instance is regenerated and
@@ -102,11 +102,11 @@ none is skipped.
 
 ## Tests
 
-- `src/utils/recurringTransactions.test.ts` — generation, including the
+- `apps/web/src/utils/recurringTransactions.test.ts` — generation, including the
   idempotency regression test, backfill, the one-ahead invariant, `endDate`,
   and "deleting a generated transaction does not regenerate it".
-- `src/models/RecurringTemplate.test.ts` — `calculateNextOccurrence` across
+- `apps/web/src/models/RecurringTemplate.test.ts` — `calculateNextOccurrence` across
   frequencies and exhausted schedules.
-- `src/models/migrations.test.ts` — v3 watermark seeding.
+- `apps/web/src/models/migrations.test.ts` — v3 watermark seeding.
 
 Tests pass a fixed `now` to `processRecurringTemplates` for determinism.

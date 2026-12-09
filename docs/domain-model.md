@@ -2,7 +2,7 @@
 
 This document describes every domain term Peanuts uses and how each derived value is
 calculated, so the definitions can be reviewed independently of the code. It reflects the
-current implementation in `src/models/` — file/line references are given so each claim can
+current implementation in `apps/web/src/models/` — file/line references are given so each claim can
 be checked against the source.
 
 > **Review note:** several calculations encode judgement calls (especially what counts as
@@ -13,11 +13,11 @@ be checked against the source.
 
 ## 0. Foundations
 
-- **All amounts are integer cents.** `1234` means `12,34 €`. (`src/utils/formatting.ts`)
+- **All amounts are integer cents.** `1234` means `12,34 €`. (`apps/web/src/utils/formatting.ts`)
 - **The file is the source of truth.** Everything below is derived in-memory from the
   JSON collections (`accounts`, `budgets`, `transactions`, `transaction_postings`,
   `moves`, `transfers`, `goals`, `budget_categories`, …) via
-  `Ledger.fromJSON` / `toJSON` (`src/models/Ledger.ts`).
+  `Ledger.fromJSON` / `toJSON` (`apps/web/src/models/Ledger.ts`).
 - **"Future" means dated after the end of today.** Future-dated transactions and transfers
   are excluded from balances and activity until their date arrives
   (`Transaction.isFuture`, `Transfer.isFuture`).
@@ -26,7 +26,7 @@ be checked against the source.
 
 ## 1. Entities
 
-### Account (`src/models/Account.ts`)
+### Account (`apps/web/src/models/Account.ts`)
 A real-world account holding money.
 
 | Field | Meaning |
@@ -44,7 +44,7 @@ Derived:
 - **`uncategorizedTransactionCount`** = number of the account's transactions with at least
   one posting that has no budget (drives the amber dot).
 
-### Transaction (`src/models/Transaction.ts`)
+### Transaction (`apps/web/src/models/Transaction.ts`)
 A dated event on **one** account, made up of one or more postings.
 
 | Field | Meaning |
@@ -64,7 +64,7 @@ Derived:
 - **`hasMissingCategory`** = has zero postings, or any posting without a budget.
 - **`isFuture`** = dated after end of today.
 
-### TransactionPosting (`src/models/Transaction.ts`)
+### TransactionPosting (`apps/web/src/models/Transaction.ts`)
 One line of a transaction: an `amount` (cents, signed) assigned to a `budget` (envelope),
 plus an optional `note`. A posting with no `budget` is "uncategorized".
 
@@ -74,7 +74,7 @@ plus an optional `note`. A posting with no `budget` is "uncategorized".
 > straight into a specific envelope (e.g. _vakantiegeld_ → Holiday) without going through
 > "To Be Budgeted".
 
-### Budget (envelope) (`src/models/Budget.ts`)
+### Budget (envelope) (`apps/web/src/models/Budget.ts`)
 A spending category / envelope.
 
 | Field | Meaning |
@@ -87,10 +87,10 @@ A spending category / envelope.
 
 The order of the ledger's budgets is their order within each group; `Ledger.moveBudget` reorders them and changes the group.
 
-### BudgetCategory (`src/models/Budget.ts`)
+### BudgetCategory (`apps/web/src/models/Budget.ts`)
 A named group of budgets. Display-only grouping, in the order of `budget_categories`; empty groups are shown too. Which groups are collapsed is kept in the browser's local storage, not in the file.
 
-### Move (`src/models/Move.ts`)
+### Move (`apps/web/src/models/Move.ts`)
 Money **moved from one envelope to another for a month**: `from`, `to`, a positive `amount`,
 the `month` it counts for, `createdAt` (when it was made) and an optional `note`. Assigning
 is a move from "To Be Budgeted" to an envelope; taking money back is a move the other way.
@@ -104,7 +104,7 @@ Moves don't move money between accounts.
 - The budget panel lists the month's moves of an envelope, newest first; deleting one can be
   undone.
 
-### Transfer (`src/models/Transfer.ts`)
+### Transfer (`apps/web/src/models/Transfer.ts`)
 An **internal move between two of your own accounts**: `fromAccount`, `toAccount`,
 `amount`, independent `fromStatus`/`toStatus`, an optional `budget`, and a `date`.
 
@@ -119,7 +119,7 @@ An **internal move between two of your own accounts**: `fromAccount`, `toAccount
 > count against `transfer.budget`, or against "To Be Budgeted" if no budget is set
 > (`getAllBudgetValuesForMonth`, Ledger.ts:600–624).
 
-### Bank import (`src/utils/import/`, `src/features/import/`)
+### Bank import (`apps/web/src/utils/import/`, `apps/web/src/features/import/`)
 A statement row is identified by an `importId` derived from its date, amount and position
 in the file, so re-importing an overlapping export yields the same id. A row can be
 imported as a `Transaction` or, by picking another account instead of a payee, as a
@@ -133,7 +133,7 @@ imported as a `Transaction` or, by picking another account instead of a payee, a
 > by amount and date, and fills in the other side (`Transfer.markImported`). Duplicate
 > detection therefore always asks *this account's* side (`findDuplicate`, matching.ts).
 
-### Goal (`src/models/Goal.ts`)
+### Goal (`apps/web/src/models/Goal.ts`)
 A target attached to a budget.
 
 | Type | Tracks |
@@ -148,7 +148,7 @@ A target attached to a budget.
 A statement that an account had a known balance on a date (a reconciliation marker shown in
 the ledger). Not part of inflow/outflow.
 
-### RecurringTemplate (`src/models/RecurringTemplate.ts`)
+### RecurringTemplate (`apps/web/src/models/RecurringTemplate.ts`)
 A schedule (RRULE) that materializes into ordinary `Transaction`s over time, each linked
 back via `recurringTemplateId`. A `lastGeneratedDate` watermark tracks what has already been
 created so generation is idempotent. See [recurring-transactions.md](./recurring-transactions.md)
@@ -211,13 +211,13 @@ what's shown as available now. Components (all in the popover):
 
 ## 4. Reports
 
-### Net Worth (`src/features/reports/NetWorthChart.tsx`)
+### Net Worth (`apps/web/src/features/reports/NetWorthChart.tsx`)
 For each month, the running total of **all** (non-future) transaction amounts across **all**
 accounts up to that point — i.e. the sum of every account balance, including tracking
 accounts. Transfers don't appear because they're internal (a transfer moves the same amount
 out of one account and into another, netting to zero across accounts).
 
-### Inflow / Outflow (`src/features/reports/InflowOutflowChart.tsx`) — current behaviour
+### Inflow / Outflow (`apps/web/src/features/reports/InflowOutflowChart.tsx`) — current behaviour
 For each month:
 - **Inflow** = sum of `transaction.amount` for transactions where `amount > 0`,
 - **Outflow** = sum of `|transaction.amount|` for transactions where `amount < 0`,
