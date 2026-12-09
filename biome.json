@@ -15,6 +15,7 @@
       "!**/*.config.js",
       "!**/*.config.ts",
       "!*.json",
+      "!samples",
       "!src/components/ui/*.tsx"
     ]
   },

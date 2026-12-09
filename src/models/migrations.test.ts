@@ -1,6 +1,5 @@
-import { addMonths, format } from "date-fns";
+import { addMonths, format, parseISO, startOfMonth } from "date-fns";
 import { describe, expect, it } from "vitest";
-import anonLedger from "../../anon-budget.json?raw";
 import { Ledger } from "./Ledger";
 import { CURRENT_VERSION, migrateLedger } from "./migrations";
 
@@ -100,71 +99,87 @@ describe("migrateLedger v4 (moves)", () => {
   });
 });
 
-describe("migrateLedger v4 on the anonymized ledger", () => {
+// The samples (scripts/sample-ledgers.ts), and the anonymized ledger where it's checked out
+const ledgerFiles: Record<string, string> = {
+  ...import.meta.glob("../../samples/*.json", { query: "?raw", import: "default", eager: true }),
+  ...import.meta.glob("../../anon-budget.json", { query: "?raw", import: "default", eager: true }),
+};
+
+describe("migrateLedger v4 on whole ledgers", () => {
   // Figures as assignments gave them, computed from the file: everything that depends on
   // assignments must come out the same from moves. Assignments to To be budgeted itself are
   // left out (see the migration).
-  it("keeps every envelope's assigned, activity and available, and To be budgeted", async () => {
-    const raw = JSON.parse(anonLedger);
-    const ledger = await Ledger.fromJSON(anonLedger);
-    const inflow = ledger.getInflowBudget()!;
-    const monthOf = (date: Date) => format(date, "yyyy-MM");
+  it.each(Object.entries(ledgerFiles))(
+    "keeps every envelope's assigned, activity and available, and To be budgeted: %s",
+    async (_, json) => {
+      const raw = JSON.parse(json);
+      const ledger = await Ledger.fromJSON(json);
+      const inflow = ledger.getInflowBudget()!;
+      const monthOf = (date: Date) => format(date, "yyyy-MM");
 
-    // Per budget and month
-    const assigned = new Map<string, number>();
-    const activity = new Map<string, number>();
-    const add = (map: Map<string, number>, key: string, amount: number) =>
-      map.set(key, (map.get(key) ?? 0) + amount);
-    for (const a of raw.assignments) {
-      if (a.budget_id !== inflow.id)
-        add(assigned, `${a.budget_id} ${a.date.slice(0, 7)}`, a.amount);
-    }
-    for (const e of ledger.budgetEffects())
-      add(activity, `${e.budget.id} ${monthOf(e.date)}`, e.amount);
-    const totalAssigned = [...assigned.values()].reduce((sum, amount) => sum + amount, 0);
-
-    const mismatches: string[] = [];
-    const check = (what: string, expected: number, actual: number) => {
-      if (expected !== actual) mismatches.push(`${what}: ${expected} became ${actual}`);
-    };
-
-    const assignedThrough = new Map<string, number>();
-    const activityThrough = new Map<string, number>();
-    let handedOutThrough = 0;
-    for (let date = new Date(2016, 0, 1); date <= new Date(2027, 1, 1); date = addMonths(date, 1)) {
-      const month = monthOf(date);
-      const values = ledger.getAllBudgetValuesForMonth(date);
-      let handedOut = 0;
-      for (const budget of ledger._budgets) {
-        const key = `${budget.id} ${month}`;
-        handedOut += assigned.get(key) ?? 0;
-        add(assignedThrough, budget.id, assigned.get(key) ?? 0);
-        add(activityThrough, budget.id, activity.get(key) ?? 0);
+      // Per budget and month
+      const assigned = new Map<string, number>();
+      const activity = new Map<string, number>();
+      const add = (map: Map<string, number>, key: string, amount: number) =>
+        map.set(key, (map.get(key) ?? 0) + amount);
+      for (const a of raw.assignments) {
+        if (a.budget_id !== inflow.id)
+          add(assigned, `${a.budget_id} ${a.date.slice(0, 7)}`, a.amount);
       }
-      handedOutThrough += handedOut;
+      for (const e of ledger.budgetEffects())
+        add(activity, `${e.budget.id} ${monthOf(e.date)}`, e.amount);
+      const totalAssigned = [...assigned.values()].reduce((sum, amount) => sum + amount, 0);
 
-      for (const budget of ledger._budgets) {
-        const v = values.get(budget.id)!;
-        const key = `${budget.id} ${month}`;
-        const name = `${month} ${budget.isToBeBudgeted ? "To be budgeted" : budget.id}`;
-        check(`${name} assigned`, assigned.get(key) ?? 0, v.assigned);
-        check(`${name} activity`, activity.get(key) ?? 0, v.activity);
+      const mismatches: string[] = [];
+      const check = (what: string, expected: number, actual: number) => {
+        if (expected !== actual) mismatches.push(`${what}: ${expected} became ${actual}`);
+      };
+
+      const assignedThrough = new Map<string, number>();
+      const activityThrough = new Map<string, number>();
+      let handedOutThrough = 0;
+      const dates = [
+        ...raw.assignments.map((a: { date: string }) => a.date),
+        ...raw.transactions.map((t: { date: string }) => t.date),
+      ].sort();
+      const first = startOfMonth(parseISO(dates[0]));
+      const last = addMonths(parseISO(dates.at(-1)), 1);
+      for (let date = first; date <= last; date = addMonths(date, 1)) {
+        const month = monthOf(date);
+        const values = ledger.getAllBudgetValuesForMonth(date);
+        let handedOut = 0;
+        for (const budget of ledger._budgets) {
+          const key = `${budget.id} ${month}`;
+          handedOut += assigned.get(key) ?? 0;
+          add(assignedThrough, budget.id, assigned.get(key) ?? 0);
+          add(activityThrough, budget.id, activity.get(key) ?? 0);
+        }
+        handedOutThrough += handedOut;
+
+        for (const budget of ledger._budgets) {
+          const v = values.get(budget.id)!;
+          const key = `${budget.id} ${month}`;
+          const name = `${month} ${budget.isToBeBudgeted ? "To be budgeted" : budget.id}`;
+          check(`${name} assigned`, assigned.get(key) ?? 0, v.assigned);
+          check(`${name} activity`, activity.get(key) ?? 0, v.activity);
+          check(
+            `${name} available`,
+            (budget.isToBeBudgeted ? -handedOutThrough : assignedThrough.get(budget.id)!) +
+              activityThrough.get(budget.id)!,
+            v.available
+          );
+        }
+        // With To be budgeted's available, these make up "Available to budget"
+        check(`${month} assigned`, handedOut, ledger.assignedForMonth(date));
         check(
-          `${name} available`,
-          (budget.isToBeBudgeted ? -handedOutThrough : assignedThrough.get(budget.id)!) +
-            activityThrough.get(budget.id)!,
-          v.available
+          `${month} assigned after`,
+          totalAssigned - handedOutThrough,
+          ledger.assignedAfterMonth(date)
         );
       }
-      // With To be budgeted's available, these make up "Available to budget"
-      check(`${month} assigned`, handedOut, ledger.assignedForMonth(date));
-      check(
-        `${month} assigned after`,
-        totalAssigned - handedOutThrough,
-        ledger.assignedAfterMonth(date)
-      );
-    }
 
-    expect(mismatches).toEqual([]);
-  }, 120_000);
+      expect(mismatches).toEqual([]);
+    },
+    120_000
+  );
 });
