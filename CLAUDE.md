@@ -22,6 +22,8 @@ npm run lint       # Biome
 npm workspaces; root scripts run the web app.
 
 - `apps/web`: the web app (`@peanuts/web`)
+- `packages/sync`: end-to-end encrypted cell sync (`@peanuts/sync`), as specified in `docs/sync.md`
+- `vectors/`: language-neutral test cases for `docs/sync.md`
 - `samples/`: made-up ledgers from `scripts/sample-ledgers.ts`, used by tests
 - `scripts/`: data tools (YNAB import, anonymizing, samples)
 - `docs/`: specs

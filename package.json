@@ -3,14 +3,15 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
     "dev": "npm run dev -w @peanuts/web",
     "build": "npm run build -w @peanuts/web",
     "start": "npm run start -w @peanuts/web",
-    "typecheck": "npm run typecheck -w @peanuts/web",
-    "test": "npm test -w @peanuts/web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test --workspaces",
     "test:watch": "npm run test:watch -w @peanuts/web",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",

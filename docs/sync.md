@@ -168,11 +168,21 @@ Every value is encrypted except in key records (§8): `identity`, `e_`, `u_` and
 - **Wire value:** `c1.<keyId>.<payload>`: `keyId` is 32 lowercase hex digits, `payload` is nonce ‖ ciphertext ‖ tag in unpadded base64url.
 - **Plaintext limit:** 49000 bytes, which keeps the wire value under 65536. Clients refuse longer values before writing.
 - Encryption is synchronous and runs inside the storage transaction that ticks the clock: the clock is part of the associated data, and an IndexedDB transaction ends at its first unrelated await.
-- Storage holds wire values. Plaintext exists only in memory: the replica decrypts on load and on apply.
+- Storage holds wire values. Plaintext exists only in memory, and in the snapshot under the device key (§7.1).
 - A value that doesn't decrypt (unknown key, bad tag) reads as the default; the client says the ledger has unreadable cells and decrypts them once it holds the key.
 - Devices generating the same occurrence write different ciphertext under the same clock; the merge picks one by bytes.
 - **The server sees:** who can access which space, record IDs and type prefixes, field names, clocks (when, and from which installation), value sizes, and key records. Not amounts, names, dates, notes or links.
 - The server serves the web app. Altered code could read what the page decrypts; this is accepted.
+
+### 7.1 Snapshot
+
+Decrypting every cell at launch takes about half a second for 80,000 cells, so each device keeps one snapshot of its decrypted cells and decrypts only what changed since. It isn't synced.
+
+- **Versions:** each storage transaction that changes cells takes the next local version and stamps the records it writes with it. Dropping a space also takes one, and discards the snapshot.
+- **Contents:** JSON of every cell's clock and parsed value, or for a value that doesn't decrypt, its wire value. Encrypted with AES-256-GCM under the device key (§8.2), a random 96-bit IV, and associated data `peanuts/snapshot|<version>`.
+- **Version:** the greatest version up to which the device has applied every change, from itself and other tabs. A snapshot replaces the stored one only if its version is greater, and not less than the last dropped space's.
+- **Launch:** in one transaction, read the snapshot and the records stamped after its version; then decrypt the snapshot, and those records' cells over it. Without a snapshot, or if it doesn't decrypt, decrypt every cell.
+- **Writing:** when the app goes to the background, and after a launch or sync that decrypted many cells.
 
 ## 8. Keys
 
@@ -195,7 +205,7 @@ Each person has one X25519 keypair.
 - **Fingerprint:** the first 32 hex digits of SHA-256 of the public key. Shown as 8 groups of 4 digits and as a QR code.
 - **Recovery key:** 150 random bits as 30 Crockford base-32 characters, shown in 6 groups of 5. Input ignores case, spaces and hyphens, and reads `I` and `L` as `1`, `O` as `0`. `recoveryKey = HKDF(normalized characters, "peanuts/recovery")`.
 - **Personal key:** `HKDF(private key, "peanuts/personal")`, key ID the first 32 hex digits of SHA-256 of `personal|<fingerprint>`.
-- **Device key:** each device keeps the private key wrapped by a key that never leaves it: on the web a non-extractable AES-GCM `CryptoKey` in IndexedDB, on iOS a Keychain item. Unlocking unwraps it into memory at launch.
+- **Device key:** each device keeps the private key wrapped by a key that never leaves it: on the web a non-extractable AES-GCM `CryptoKey` in IndexedDB, on iOS a Keychain item. Unlocking unwraps it into memory at launch. The device key is made on first launch and also encrypts the snapshot (§7.1).
 
 | `identity` field (personal space) | Value |
 |---|---|
