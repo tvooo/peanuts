@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Combobox } from "@/components/Combobox";
 import { Currency } from "@/components/Currency";
 import { AmountCell } from "@/components/Table";
@@ -27,6 +27,10 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
   const [open, setOpen] = useState(false);
   const [amountInput, setAmountInput] = useState("");
   const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
+  /** Out of this envelope, or into it from the selected one */
+  const [direction, setDirection] = useState<"out" | "in">("out");
+  const [note, setNote] = useState("");
+  const noteId = useId();
   const options = budgetOptions(ledger, { excludeBudgetId: sourceBudget.id });
   const typedAmount = evaluateAmount(amountInput) ?? 0;
   const availableAmount = ledger.budgetAvailableForMonth(sourceBudget, currentMonth);
@@ -47,33 +51,43 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
     const amount = isOverspent ? coverAmount : typedAmount;
     if (amount <= 0) return;
 
-    // Determine actual source and target based on mode
-    // Normal mode: sourceBudget -> selectedBudget
-    // Overspent mode: selectedBudget -> sourceBudget (cover the overspending)
-    const actualSource = isOverspent ? selectedBudget : sourceBudget;
-    const actualTarget = isOverspent ? sourceBudget : selectedBudget;
+    // Covering an overspend always moves into this envelope
+    const into = isOverspent || direction === "in";
+    const from = into ? selectedBudget : sourceBudget;
+    const to = into ? sourceBudget : selectedBudget;
 
-    ledger.moveAssigned(actualSource, actualTarget, currentMonth, amount);
+    ledger.moveAssigned(from, to, currentMonth, amount, note.trim());
+    handleOpenChange(false);
+  };
 
-    // Reset and close
-    setAmountInput("");
-    setSelectedBudget(null);
-    setOpen(false);
+  // Out of the envelope, the amount starts at everything available; in, it starts empty
+  const prefill = (forDirection: "out" | "in") =>
+    forDirection === "out" && availableAmount > 0 ? formatCurrencyInput(availableAmount) : "";
+
+  const changeDirection = (next: "out" | "in") => {
+    if (amountInput === prefill(direction)) setAmountInput(prefill(next));
+    setDirection(next);
   };
 
   const handleOpenChange = (newOpen: boolean) => {
     setOpen(newOpen);
-    if (newOpen) {
-      // Prefill the amount with everything currently available to move
-      if (!isOverspent) {
-        setAmountInput(formatCurrencyInput(availableAmount));
-      }
-    } else {
-      // Reset state when closing
-      setAmountInput("");
-      setSelectedBudget(null);
-    }
+    setAmountInput(newOpen && !isOverspent ? prefill("out") : "");
+    setSelectedBudget(null);
+    setDirection("out");
+    setNote("");
   };
+
+  const noteField = (
+    <div className="space-y-2">
+      <Label htmlFor={noteId}>Note</Label>
+      <Input
+        id={noteId}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Optional"
+      />
+    </div>
+  );
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -128,6 +142,8 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
                 )}
               </div>
 
+              {noteField}
+
               <Button
                 variant="primary"
                 type="submit"
@@ -146,8 +162,28 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
           ) : (
             <>
               <div className="space-y-2">
-                <h4 className="font-medium text-sm">Move money from</h4>
+                <h4 className="font-medium text-sm">Move money</h4>
                 <p className="text-sm text-ink-muted truncate">{sourceBudget.name}</p>
+                <div className="flex gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="flex-1"
+                    pressed={direction === "out"}
+                    onClick={() => changeDirection("out")}
+                  >
+                    Move out
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="flex-1"
+                    pressed={direction === "in"}
+                    onClick={() => changeDirection("in")}
+                  >
+                    Move in
+                  </Button>
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -164,7 +200,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
               </div>
 
               <div className="space-y-2">
-                <Label>To budget</Label>
+                <Label>{direction === "out" ? "To budget" : "From budget"}</Label>
                 <Combobox
                   options={options}
                   value={selectedBudget ? budgetOption(selectedBudget) : null}
@@ -172,6 +208,8 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
                   placeholder="Select budget..."
                 />
               </div>
+
+              {noteField}
 
               <Button
                 variant="primary"

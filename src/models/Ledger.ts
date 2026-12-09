@@ -1,12 +1,13 @@
-import { endOfMonth, isBefore, isSameMonth } from "date-fns";
+import { endOfMonth, isBefore, isSameDay, isSameMonth, startOfMonth } from "date-fns";
 import { action, computed, observable } from "mobx";
 import { Account } from "@/models/Account";
 import { Budget, BudgetCategory } from "@/models/Budget";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
+import { serializeDate } from "@/utils/dateSerialize";
 import type { Amount, Balance } from "@/utils/types";
-import { Assignment } from "./Assignment";
 import type { BalanceAssertion } from "./BalanceAssertion";
 import { Goal } from "./Goal";
+import { Move } from "./Move";
 import { CURRENT_VERSION, migrateLedger } from "./migrations";
 import { Payee } from "./Payee";
 import { RecurringTemplate } from "./RecurringTemplate";
@@ -53,7 +54,7 @@ export class Ledger {
   accessor recurringTemplates: RecurringTemplate[] = [];
 
   @observable
-  accessor assignments: Assignment[] = [];
+  accessor moves: Move[] = [];
 
   balanceAssertions: BalanceAssertion[] = [];
 
@@ -172,8 +173,8 @@ export class Ledger {
       });
     }
 
-    collections.assignments.forEach((t: any) => {
-      ledger.assignments.push(Assignment.fromJSON(t, ledger));
+    collections.moves.forEach((m: any) => {
+      ledger.moves.push(Move.fromJSON(m, ledger));
     });
 
     collections.transfers.forEach((t: any) => {
@@ -211,7 +212,7 @@ export class Ledger {
       transactions: this.transactions.map((a) => a.toJSON()),
       transaction_postings: this.transactionPostings.map((a) => a.toJSON()),
       recurring_templates: this.recurringTemplates.map((a) => a.toJSON()),
-      assignments: this.assignments.map((a) => a.toJSON()),
+      moves: this.moves.map((m) => m.toJSON()),
       transfers: this.transfers.map((a) => a.toJSON()),
       goals: this.goals.map((g) => g.toJSON()),
     };
@@ -247,34 +248,84 @@ export class Ledger {
     this.incrementVersion();
   }
 
-  assignmentFor(budget: Budget, month: Date): Assignment | undefined {
-    return this.assignments.find(
-      (a) => a.budget === budget && a.date && isSameMonth(a.date, month)
-    );
+  /** Moves into or out of `budget` for `month`, newest first */
+  movesFor(budget: Budget, month: Date): Move[] {
+    return this.moves
+      .filter((m) => (m.from === budget || m.to === budget) && isSameMonth(m.month, month))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  /** Sets what is assigned to `budget` in `month`, creating the assignment when needed */
+  /** What `budget` got in each month it has moves, by the month's first day (yyyy-MM-dd) */
+  assignedByMonth(budget: Budget): Map<string, Amount> {
+    const result = new Map<string, Amount>();
+    for (const m of this.moves) {
+      const amount = m.amountFor(budget);
+      if (amount === 0) continue;
+      const key = serializeDate(startOfMonth(m.month));
+      result.set(key, (result.get(key) ?? 0) + amount);
+    }
+    return result;
+  }
+
+  /**
+   * Makes what `budget` got in `month` come to `amount`, moving the difference from or to
+   * "To be budgeted". Changing it again on the same day adjusts that day's move.
+   */
   @action
   setAssigned(budget: Budget, month: Date, amount: Amount) {
-    const existing = this.assignmentFor(budget, month);
-    if (existing) {
-      if (existing.amount !== amount) existing.setAmount(amount);
+    const inflow = this.getInflowBudget();
+    if (!inflow || budget === inflow) return;
+    const difference = amount - this.budgetAssignedForMonth(budget, month);
+    if (difference === 0) return;
+
+    const now = new Date();
+    const today = this.movesFor(budget, month).find(
+      (m) => m.otherThan(budget) === inflow && !m.note && isSameDay(m.createdAt, now)
+    );
+    if (!today) {
+      this.moveAssigned(inflow, budget, month, difference);
       return;
     }
-    if (amount === 0) return;
-    const assignment = new Assignment({ ledger: this, id: null });
-    assignment.budget = budget;
-    assignment.date = month;
-    assignment.amount = amount;
-    this.assignments.push(assignment);
+    const net = today.amountFor(budget) + difference;
+    if (net === 0) {
+      this.removeMove(today);
+      return;
+    }
+    today.from = net > 0 ? inflow : budget;
+    today.to = net > 0 ? budget : inflow;
+    today.amount = Math.abs(net);
     this.incrementVersion();
   }
 
-  /** Moves `amount` of what is assigned in `month` from one budget to another */
+  /** Moves `amount` from one envelope to another for `month`; a negative amount goes the other way */
   @action
-  moveAssigned(from: Budget, to: Budget, month: Date, amount: Amount) {
-    this.setAssigned(from, month, (this.assignmentFor(from, month)?.amount ?? 0) - amount);
-    this.setAssigned(to, month, (this.assignmentFor(to, month)?.amount ?? 0) + amount);
+  moveAssigned(from: Budget, to: Budget, month: Date, amount: Amount, note = ""): Move | null {
+    if (from === to || amount === 0) return null;
+    const move = new Move({ ledger: this, id: null });
+    move.from = amount > 0 ? from : to;
+    move.to = amount > 0 ? to : from;
+    move.amount = Math.abs(amount);
+    move.month = startOfMonth(month);
+    move.note = note;
+    this.moves.push(move);
+    this.incrementVersion();
+    return move;
+  }
+
+  @action
+  removeMove(move: Move) {
+    const index = this.moves.indexOf(move);
+    if (index === -1) return;
+    this.moves.splice(index, 1);
+    this.incrementVersion();
+  }
+
+  /** Puts back a removed move */
+  @action
+  restoreMove(move: Move) {
+    if (this.moves.includes(move)) return;
+    this.moves.push(move);
+    this.incrementVersion();
   }
 
   /** Moves `budget` next to another one, joining its group, or to the top of a group */
@@ -571,20 +622,19 @@ export class Ledger {
     return activity;
   }
 
+  /** What all envelopes got in the month, from "To be budgeted" */
   assignedForMonth(date: Date): Balance {
-    return this.assignments
-      .filter((t) => isSameMonth(t.date!, date))
-      .reduce((sum, t) => sum + t.amount, 0);
+    return this.moves
+      .filter((m) => isSameMonth(m.month, date))
+      .reduce((sum, m) => sum + handedOut(m), 0);
   }
 
-  /**
-   * Returns total assigned amount for months after the given month.
-   */
+  /** What all envelopes got in the months after the given one */
   assignedAfterMonth(date: Date): Balance {
     const endOfGivenMonth = endOfMonth(date);
-    return this.assignments
-      .filter((t) => t.date! > endOfGivenMonth)
-      .reduce((sum, t) => sum + t.amount, 0);
+    return this.moves
+      .filter((m) => m.month > endOfGivenMonth)
+      .reduce((sum, m) => sum + handedOut(m), 0);
   }
 
   /**
@@ -700,24 +750,21 @@ export class Ledger {
       if (isBefore(effect.date, endOfMonthDate)) acc.activityThrough += effect.amount;
     }
 
-    // Single pass through assignments for assigned amounts    // Single pass through assignments for assigned amounts
+    // Moves give envelopes money; "To be budgeted" gets nothing assigned, its available drops
     let totalAssignedThroughMonth = 0;
-    for (const a of this.assignments) {
-      if (!a.date || !a.budget) continue;
-
-      const isInMonth = isSameMonth(a.date, date);
-      const isThroughMonth = isBefore(a.date, endOfMonthDate);
-
-      const acc = result.get(a.budget.id);
-      if (!acc) continue;
-
-      if (isInMonth) {
-        acc.assigned += a.amount;
-      }
-      if (isThroughMonth && !a.budget.isToBeBudgeted) {
-        // For available calculation: add to budget's assigned
-        acc.available += a.amount;
-        totalAssignedThroughMonth += a.amount;
+    for (const m of this.moves) {
+      if (!isBefore(m.month, endOfMonthDate)) continue;
+      const isInMonth = isSameMonth(m.month, date);
+      for (const [budget, amount] of [
+        [m.to, m.amount],
+        [m.from, -m.amount],
+      ] as const) {
+        if (!budget || budget.isToBeBudgeted) continue;
+        const acc = result.get(budget.id);
+        if (!acc) continue;
+        if (isInMonth) acc.assigned += amount;
+        acc.available += amount;
+        totalAssignedThroughMonth += amount;
       }
     }
 
@@ -725,7 +772,7 @@ export class Ledger {
     for (const [budgetId, acc] of result) {
       const budget = this._budgets.find((b) => b.id === budgetId);
       if (budget?.isToBeBudgeted) {
-        // "To Be Budgeted" = all activity - all assignments to other budgets
+        // "To be budgeted" = all activity - everything moved to other envelopes
         acc.available = acc.activityThrough - totalAssignedThroughMonth;
       } else {
         // Regular budget: available = assigned + activity
@@ -802,4 +849,12 @@ export class Ledger {
   getLastBudgetForPayee(payeeId: string): Budget | undefined {
     return this.payeeBudgetMap.get(payeeId);
   }
+}
+
+/** What a move gives the envelopes, not counting "To be budgeted" */
+function handedOut(move: Move): Amount {
+  let amount = 0;
+  if (move.to && !move.to.isToBeBudgeted) amount += move.amount;
+  if (move.from && !move.from.isToBeBudgeted) amount -= move.amount;
+  return amount;
 }

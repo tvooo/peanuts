@@ -1,7 +1,9 @@
-import { Star, Target, X } from "lucide-react";
+import { format } from "date-fns";
+import { Star, Target, Trash2, X } from "lucide-react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
+import { notify } from "@/app/toast";
 import { AmountInput } from "@/components/AmountInput";
 import { Currency } from "@/components/Currency";
 import { ChoiceGroup, Field, FieldSection } from "@/components/Field";
@@ -13,7 +15,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { Budget } from "@/models/Budget";
 import { Goal, type GoalType } from "@/models/Goal";
+import type { Move } from "@/models/Move";
 import { useLedger } from "@/utils/useLedger";
+import { budgetOption } from "./entryOptions";
 
 interface BudgetPanelProps {
   budget: Budget | null;
@@ -235,7 +239,66 @@ export const BudgetPanel = observer(function BudgetPanel({
             </form>
           )}
         </FieldSection>
+
+        <FieldSection
+          title={`Moves in ${format(currentMonth, "MMMM")}`}
+          className="border-t border-line pt-6"
+        >
+          <MoveList budget={budget} month={currentMonth} />
+        </FieldSection>
       </div>
     </aside>
+  );
+});
+
+/** Money moved into and out of `budget` in `month`, newest first */
+const MoveList = observer(function MoveList({ budget, month }: { budget: Budget; month: Date }) {
+  const { ledger } = useLedger();
+  if (!ledger) return null;
+  const moves = ledger.movesFor(budget, month);
+  if (moves.length === 0) {
+    return <p className="text-sm text-ink-muted">No money moved this month.</p>;
+  }
+
+  const remove = (move: Move) => {
+    ledger.removeMove(move);
+    notify("Move deleted", () => ledger.restoreMove(move));
+  };
+
+  return (
+    <ul className="-mx-2 flex flex-col">
+      {moves.map((move) => {
+        const amount = move.amountFor(budget);
+        const other = move.otherThan(budget);
+        return (
+          <li
+            key={move.id}
+            className="group flex items-start gap-3 rounded-md px-2 py-1.5 hover:bg-subtle"
+          >
+            <span className="w-12 shrink-0 pt-0.5 text-xs text-ink-muted tabular-nums">
+              {format(move.createdAt, "d MMM")}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm">
+                {amount > 0 ? "From " : "To "}
+                {other ? budgetOption(other).label : "Unknown envelope"}
+              </div>
+              {move.note && <div className="truncate text-xs text-ink-muted">{move.note}</div>}
+            </div>
+            <Currency className="text-sm" amount={amount} />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="-my-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              aria-label="Delete move"
+              title="Delete move"
+              onClick={() => remove(move)}
+            >
+              <Trash2 />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
   );
 });

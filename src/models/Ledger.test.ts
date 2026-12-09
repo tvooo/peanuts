@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Account } from "./Account";
 import { Budget, BudgetCategory } from "./Budget";
 import { Ledger } from "./Ledger";
@@ -90,30 +90,108 @@ describe("mergePayees", () => {
 
 function setupBudgets() {
   const ledger = new Ledger();
+  const inflow = new Budget({ ledger, id: null });
+  inflow.isToBeBudgeted = true;
   const groceries = new Budget({ ledger, id: null });
   const rent = new Budget({ ledger, id: null });
+  ledger.addBudget(inflow);
   ledger.addBudget(groceries);
   ledger.addBudget(rent);
-  return { ledger, groceries, rent, month: new Date(2026, 11, 1) };
+  return { ledger, inflow, groceries, rent, month: new Date(2026, 11, 1) };
 }
 
-describe("assignments", () => {
-  it("creates an assignment only for a non-zero amount", () => {
-    const { ledger, groceries, month } = setupBudgets();
+describe("moves", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 9, 10));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const summary = (ledger: Ledger) =>
+    ledger.moves.map((m) => [m.from?.id, m.to?.id, m.amount, m.note]);
+
+  it("assigns by moving the difference from To be budgeted", () => {
+    const { ledger, inflow, groceries, month } = setupBudgets();
     ledger.setAssigned(groceries, month, 0);
-    expect(ledger.assignments).toHaveLength(0);
-    ledger.setAssigned(groceries, month, 5000);
-    ledger.setAssigned(groceries, new Date(2026, 11, 20), 4000);
-    expect(ledger.assignments).toHaveLength(1);
-    expect(ledger.assignmentFor(groceries, month)?.amount).toBe(4000);
+    expect(ledger.moves).toHaveLength(0);
+    ledger.setAssigned(groceries, new Date(2026, 11, 20), 5000);
+    expect(summary(ledger)).toEqual([[inflow.id, groceries.id, 5000, ""]]);
+    expect(ledger.moves[0].month).toEqual(month);
+    expect(ledger.budgetAssignedForMonth(groceries, month)).toBe(5000);
+    expect(ledger.budgetAvailableForMonth(inflow, month)).toBe(-5000);
+    expect(ledger.budgetAssignedForMonth(inflow, month)).toBe(0);
   });
 
-  it("moves money between budgets", () => {
-    const { ledger, groceries, rent, month } = setupBudgets();
+  it("adjusts the same day's move, and removes it when it nets to zero", () => {
+    const { ledger, inflow, groceries, month } = setupBudgets();
+    ledger.setAssigned(groceries, month, 5000);
+    ledger.setAssigned(groceries, month, 4000);
+    expect(summary(ledger)).toEqual([[inflow.id, groceries.id, 4000, ""]]);
+    ledger.setAssigned(groceries, month, -1000);
+    expect(summary(ledger)).toEqual([[groceries.id, inflow.id, 1000, ""]]);
+    ledger.setAssigned(groceries, month, 0);
+    expect(ledger.moves).toHaveLength(0);
+  });
+
+  it("adds a move for a change on another day", () => {
+    const { ledger, inflow, groceries, month } = setupBudgets();
+    ledger.setAssigned(groceries, month, 5000);
+    vi.setSystemTime(new Date(2026, 11, 10, 10));
+    ledger.setAssigned(groceries, month, 7000);
+    expect(summary(ledger)).toEqual([
+      [inflow.id, groceries.id, 5000, ""],
+      [inflow.id, groceries.id, 2000, ""],
+    ]);
+    expect(ledger.movesFor(groceries, month).map((m) => m.amount)).toEqual([2000, 5000]);
+  });
+
+  it("leaves a move with a note alone", () => {
+    const { ledger, inflow, groceries, month } = setupBudgets();
+    ledger.moveAssigned(inflow, groceries, month, 5000, "Bonus");
+    ledger.setAssigned(groceries, month, 6000);
+    expect(summary(ledger)).toEqual([
+      [inflow.id, groceries.id, 5000, "Bonus"],
+      [inflow.id, groceries.id, 1000, ""],
+    ]);
+  });
+
+  it("moves money between envelopes in one move", () => {
+    const { ledger, inflow, groceries, rent, month } = setupBudgets();
     ledger.setAssigned(groceries, month, 5000);
     ledger.moveAssigned(groceries, rent, month, 2000);
+    expect(summary(ledger)).toEqual([
+      [inflow.id, groceries.id, 5000, ""],
+      [groceries.id, rent.id, 2000, ""],
+    ]);
     expect(ledger.budgetAssignedForMonth(groceries, month)).toBe(3000);
     expect(ledger.budgetAssignedForMonth(rent, month)).toBe(2000);
+    expect(ledger.budgetAvailableForMonth(inflow, month)).toBe(-5000);
+    expect(ledger.assignedForMonth(month)).toBe(5000);
+  });
+
+  it("goes the other way for a negative amount", () => {
+    const { ledger, groceries, rent, month } = setupBudgets();
+    ledger.moveAssigned(groceries, rent, month, -2000);
+    expect(summary(ledger)).toEqual([[rent.id, groceries.id, 2000, ""]]);
+  });
+
+  it("counts for its month and rolls over", () => {
+    const { ledger, groceries, month } = setupBudgets();
+    ledger.setAssigned(groceries, month, 5000);
+    const next = new Date(2027, 0, 1);
+    expect(ledger.budgetAssignedForMonth(groceries, next)).toBe(0);
+    expect(ledger.budgetAvailableForMonth(groceries, next)).toBe(5000);
+    expect(ledger.assignedAfterMonth(new Date(2026, 10, 1))).toBe(5000);
+  });
+
+  it("can be removed and restored", () => {
+    const { ledger, groceries, month } = setupBudgets();
+    ledger.setAssigned(groceries, month, 5000);
+    const [move] = ledger.moves;
+    ledger.removeMove(move);
+    expect(ledger.budgetAssignedForMonth(groceries, month)).toBe(0);
+    ledger.restoreMove(move);
+    expect(ledger.budgetAssignedForMonth(groceries, month)).toBe(5000);
   });
 });
 

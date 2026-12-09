@@ -1,4 +1,4 @@
-import { isSameMonth, subMonths } from "date-fns";
+import { isSameMonth, startOfMonth, subMonths } from "date-fns";
 import { Archive, CheckCircle2, ChevronRight, Circle, Trash2 } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import type { Budget, BudgetCategory } from "@/models/Budget";
 import type { Goal } from "@/models/Goal";
 import type { Ledger } from "@/models/Ledger";
+import { serializeDate } from "@/utils/dateSerialize";
 import { formatCurrency, formatCurrencyInput } from "@/utils/formatting";
 import { ActivityPopover } from "./ActivityPopover";
 import { BudgetPanel } from "./BudgetPanel";
@@ -42,7 +43,7 @@ function AssignmentInput({
   currentMonth: Date;
   onClose: () => void;
 }) {
-  const current = ledger.assignmentFor(budget, currentMonth)?.amount ?? 0;
+  const current = ledger.budgetAssignedForMonth(budget, currentMonth);
   const [value, setValue] = useState(() => formatCurrencyInput(current));
   const [popoverOpen, setPopoverOpen] = useState(true);
   // Set once the input is done, so a blur during unmount can't commit again (or after Escape)
@@ -74,14 +75,15 @@ function AssignmentInput({
   const goalAmount = goal?.type === "monthly_assignment" ? goal.targetAmount : null;
 
   const lastMonth = subMonths(currentMonth, 1);
-  const assignedLastMonth = ledger.assignmentFor(budget, lastMonth)?.amount ?? 0;
+  const assignedLastMonth = ledger.budgetAssignedForMonth(budget, lastMonth);
 
-  const pastAssignments = ledger.assignments.filter(
-    (a) => a.budget === budget && a.date && !isSameMonth(a.date, currentMonth) && a.amount !== 0
-  );
+  const thisMonth = serializeDate(startOfMonth(currentMonth));
+  const otherMonths = [...ledger.assignedByMonth(budget)]
+    .filter(([month, amount]) => month !== thisMonth && amount !== 0)
+    .map(([, amount]) => amount);
   const averageAssigned =
-    pastAssignments.length > 0
-      ? Math.round(pastAssignments.reduce((sum, a) => sum + a.amount, 0) / pastAssignments.length)
+    otherMonths.length > 0
+      ? Math.round(otherMonths.reduce((sum, amount) => sum + amount, 0) / otherMonths.length)
       : 0;
 
   const options: { label: string; amount: number }[] = [];

@@ -1,6 +1,8 @@
-import { format } from "date-fns";
+import { createId } from "@paralleldrive/cuid2";
+import { format, startOfMonth } from "date-fns";
+import { deserializeDate, serializeDate } from "@/utils/dateSerialize";
 
-export const CURRENT_VERSION = 3;
+export const CURRENT_VERSION = 4;
 
 type Migration = {
   version: number;
@@ -68,6 +70,41 @@ const migrations: Migration[] = [
         r.last_generated_date = latestByTemplate.get(r.id) ?? null;
         delete r.next_scheduled_date;
       });
+    },
+  },
+  {
+    version: 4,
+    migrate: (data: any) => {
+      // Each assignment becomes a move from "To be budgeted", made at the start of its month.
+      // Assignments to "To be budgeted" itself are left out: Move Money wrote them as the
+      // other side of a move whose envelope side is already in that envelope's assignment.
+      data.budgets ??= [];
+      let inflow = data.budgets.find((b: any) => b.is_to_be_budgeted);
+      if (!inflow) {
+        inflow = {
+          id: createId(),
+          name: "To Be Budgeted",
+          budget_category_id: null,
+          is_to_be_budgeted: true,
+          is_archived: false,
+        };
+        data.budgets.push(inflow);
+      }
+      data.moves = (data.assignments ?? [])
+        .filter((a: any) => a.amount && a.date && a.budget_id !== inflow.id)
+        .map((a: any) => {
+          const month = startOfMonth(deserializeDate(a.date));
+          return {
+            id: a.id,
+            from_budget_id: a.amount > 0 ? inflow.id : a.budget_id,
+            to_budget_id: a.amount > 0 ? a.budget_id : inflow.id,
+            amount: Math.abs(a.amount),
+            month: serializeDate(month),
+            created_at: month.toISOString(),
+            note: "",
+          };
+        });
+      delete data.assignments;
     },
   },
 ];

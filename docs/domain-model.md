@@ -16,7 +16,7 @@ be checked against the source.
 - **All amounts are integer cents.** `1234` means `12,34 €`. (`src/utils/formatting.ts`)
 - **The file is the source of truth.** Everything below is derived in-memory from the
   JSON collections (`accounts`, `budgets`, `transactions`, `transaction_postings`,
-  `assignments`, `transfers`, `goals`, `budget_categories`, …) via
+  `moves`, `transfers`, `goals`, `budget_categories`, …) via
   `Ledger.fromJSON` / `toJSON` (`src/models/Ledger.ts`).
 - **"Future" means dated after the end of today.** Future-dated transactions and transfers
   are excluded from balances and activity until their date arrives
@@ -90,10 +90,19 @@ The order of the ledger's budgets is their order within each group; `Ledger.move
 ### BudgetCategory (`src/models/Budget.ts`)
 A named group of budgets. Display-only grouping, in the order of `budget_categories`; empty groups are shown too. Which groups are collapsed is kept in the browser's local storage, not in the file.
 
-### Assignment (`src/models/Assignment.ts`)
-Money **budgeted into an envelope for a month**: a `budget`, a `date` (the month), and an
-`amount`. This is the act of giving an envelope money; it does not move money between
-accounts.
+### Move (`src/models/Move.ts`)
+Money **moved from one envelope to another for a month**: `from`, `to`, a positive `amount`,
+the `month` it counts for, `createdAt` (when it was made) and an optional `note`. Assigning
+is a move from "To Be Budgeted" to an envelope; taking money back is a move the other way.
+Moves don't move money between accounts.
+
+- Typing in the Budgeted column (`Ledger.setAssigned`) moves the difference from or to "To
+  Be Budgeted". Typing again on the same day adjusts that day's move between the two (one
+  without a note) instead of adding another, and removes it when it comes to zero.
+- Move Money (`Ledger.moveAssigned`) writes one move between two envelopes, out of the
+  envelope or into it.
+- The budget panel lists the month's moves of an envelope, newest first; deleting one can be
+  undone.
 
 ### Transfer (`src/models/Transfer.ts`)
 An **internal move between two of your own accounts**: `fromAccount`, `toAccount`,
@@ -174,14 +183,14 @@ All of the per-month figures come from one cached pass, `getAllBudgetValuesForMo
 - **Activity (this month)** of a budget = sum of all postings to that budget from
   non-tracking, non-future transactions **dated in that month**, **plus** the effect of
   cross-type transfers targeting that budget in that month.
-- **Assigned (this month)** of a budget = sum of `Assignment` amounts for that budget dated
-  in that month.
+- **Assigned (this month)** of a budget = moves into it for that month minus moves out of
+  it. "To Be Budgeted" itself has nothing assigned.
 - **Available (through end of month)**:
   - *Regular envelope:* `assigned-through-month + activity-through-month`, where
-    "through-month" means everything dated before the end of that month (i.e. it **rolls
+    "through-month" means every month up to and including that one (i.e. it **rolls
     over** from prior months).
   - *To Be Budgeted:* `total activity-through − total assigned-through to all other
-    envelopes`. I.e. all income received so far minus everything handed out to envelopes.
+    envelopes`. I.e. all income received so far minus everything moved to envelopes.
 
 ### Available to budget (the big header number)
 `AvailableToBudgetPopover` shows:
@@ -195,7 +204,7 @@ assigned more in future months than future income covers, that shortfall is with
 what's shown as available now. Components (all in the popover):
 - **Rollover from last month** = `budgetAvailableForMonth(ToBeBudgeted, lastMonth)`
 - **Inflow this month** = `budgetActivityForMonth(ToBeBudgeted, thisMonth)`
-- **Assigned this month** = `assignedForMonth(thisMonth)` (sum of all assignments this month)
+- **Assigned this month** = `assignedForMonth(thisMonth)` (what all envelopes got this month)
 - **Assigned in the future** = `inflowAfterMonth − assignedAfterMonth` (Ledger.ts:485–530)
 
 ---

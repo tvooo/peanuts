@@ -22,7 +22,7 @@ export function createEmptyLedgerJSON(name: string = "My Budget") {
     transactions: [],
     transaction_postings: [],
     recurring_templates: [],
-    assignments: [],
+    moves: [],
     transfers: [],
     goals: [],
   };

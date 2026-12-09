@@ -1,4 +1,3 @@
-import { isSameMonth } from "date-fns";
 import { action, computed, observable } from "mobx";
 import { deserializeDate, serializeDate } from "@/utils/dateSerialize";
 import type { Amount } from "@/utils/types";
@@ -64,11 +63,7 @@ export class Goal extends Model {
         // For available goals, get the budget's available balance for the given month
         current = this.ledger.budgetAvailableForMonth(this.budget, month);
       } else if (this.type === "monthly_assignment") {
-        // For monthly assignment goals, get the given month's assignment
-        const assignment = this.ledger.assignments.find(
-          (a) => a.budget?.id === this.budget?.id && a.date && isSameMonth(a.date, month)
-        );
-        current = assignment?.amount ?? 0;
+        current = this.ledger.budgetAssignedForMonth(this.budget, month);
       }
     }
 

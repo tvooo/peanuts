@@ -25,7 +25,7 @@ Models in `src/models/` extend `Model` base class with MobX decorators (`@observ
 **Key Models:**
 - **Account**: `type` ("budget" | "tracking"), `archived` flag. Tracking accounts excluded from budget calculations.
 - **Transaction** / **TransactionPosting**: Transactions with line items allocating to budgets/payees
-- **Budget** / **Assignment**: Envelopes and monthly allocations
+- **Budget** / **Move**: Envelopes, and money moved between them for a month ("To Be Budgeted" is one)
 - **Transfer**: Inter-account movements (processed in App.tsx)
 
 ### File System
