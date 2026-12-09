@@ -255,7 +255,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
   };
 
   const handleUpdate = () => {
-    if (!ledger || !account || !template || !template.id) return;
+    if (!ledger || !account || !template?.id) return;
 
     runInAction(() => {
       template.rruleString = generateRRuleString();
