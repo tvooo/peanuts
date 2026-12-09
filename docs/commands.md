@@ -1,6 +1,6 @@
 # Commands
 
-Everything the user can do to rows is a command (`src/app/commands.tsx`): a label, an icon, a group, shortcuts and a `run`. Commands are built for their targets, so they only exist when they apply. One list feeds three places:
+Everything the user can do to rows is a command (`apps/web/src/app/commands.tsx`): a label, an icon, a group, shortcuts and a `run`. Commands are built for their targets, so they only exist when they apply. One list feeds three places:
 
 - **⌘K palette** (`CommandHost`): the page's commands plus app-wide ones (Save, Undo, go to a page or account).
 - **Context menu** of the account table: right-clicking a selected row acts on the selection, any other row on just that row, empty space on the selection.

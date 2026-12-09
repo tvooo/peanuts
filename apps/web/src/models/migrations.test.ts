@@ -101,8 +101,16 @@ describe("migrateLedger v4 (moves)", () => {
 
 // The samples (scripts/sample-ledgers.ts), and the anonymized ledger where it's checked out
 const ledgerFiles: Record<string, string> = {
-  ...import.meta.glob("../../samples/*.json", { query: "?raw", import: "default", eager: true }),
-  ...import.meta.glob("../../anon-budget.json", { query: "?raw", import: "default", eager: true }),
+  ...import.meta.glob("../../../../samples/*.json", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+  ...import.meta.glob("../../../../anon-budget.json", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
 };
 
 describe("migrateLedger v4 on whole ledgers", () => {

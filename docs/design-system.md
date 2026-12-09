@@ -1,6 +1,6 @@
 # Design system
 
-Friendly and soft, but calm: most of the screen is neutral, and colour only carries meaning. Tokens live in `src/globals.css` (Tailwind's own palette is removed, so only these exist); components in `src/components/ui/`, page structure in `src/components/Page.tsx`.
+Friendly and soft, but calm: most of the screen is neutral, and colour only carries meaning. Tokens live in `apps/web/src/globals.css` (Tailwind's own palette is removed, so only these exist); components in `apps/web/src/components/ui/`, page structure in `apps/web/src/components/Page.tsx`.
 
 ## Colour
 

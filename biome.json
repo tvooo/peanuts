@@ -14,9 +14,9 @@
       "!**/build",
       "!**/*.config.js",
       "!**/*.config.ts",
-      "!*.json",
+      "!**/*.json",
       "!samples",
-      "!src/components/ui/*.tsx"
+      "!apps/web/src/components/ui/*.tsx"
     ]
   },
   "formatter": {
