@@ -16,6 +16,7 @@
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
     "@fontsource-variable/figtree": "^5.3.0",
     "@paralleldrive/cuid2": "^3.0.0",
+    "@peanuts/sync": "*",
     "@radix-ui/react-checkbox": "^1.1.2",
     "@radix-ui/react-collapsible": "^1.1.1",
     "@radix-ui/react-context-menu": "^2.2.16",

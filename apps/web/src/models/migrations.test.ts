@@ -1,7 +1,9 @@
+import { derivedId } from "@peanuts/sync";
 import { addMonths, format, parseISO, startOfMonth } from "date-fns";
 import { describe, expect, it } from "vitest";
-import { Ledger } from "./Ledger";
+import { INFLOW_ID } from "./Budget";
 import { CURRENT_VERSION, migrateLedger } from "./migrations";
+import { ledgerFromFile } from "./testLedger";
 
 describe("migrateLedger v3 (recurring watermark)", () => {
   it("seeds last_generated_date from the latest matching transaction", () => {
@@ -121,8 +123,10 @@ describe("migrateLedger v4 on whole ledgers", () => {
     "keeps every envelope's assigned, activity and available, and To be budgeted: %s",
     async (_, json) => {
       const raw = JSON.parse(json);
-      const ledger = await Ledger.fromJSON(json);
+      const { ledger } = await ledgerFromFile(raw);
       const inflow = ledger.getInflowBudget()!;
+      const inflowId = raw.budgets.find((b: any) => b.is_to_be_budgeted)?.id;
+      const idOf = (old: string) => (old === inflowId ? INFLOW_ID : derivedId("b", `file|${old}`));
       const monthOf = (date: Date) => format(date, "yyyy-MM");
 
       // Per budget and month
@@ -131,8 +135,8 @@ describe("migrateLedger v4 on whole ledgers", () => {
       const add = (map: Map<string, number>, key: string, amount: number) =>
         map.set(key, (map.get(key) ?? 0) + amount);
       for (const a of raw.assignments) {
-        if (a.budget_id !== inflow.id)
-          add(assigned, `${a.budget_id} ${a.date.slice(0, 7)}`, a.amount);
+        if (idOf(a.budget_id) !== inflow.id)
+          add(assigned, `${idOf(a.budget_id)} ${a.date.slice(0, 7)}`, a.amount);
       }
       for (const e of ledger.budgetEffects())
         add(activity, `${e.budget.id} ${monthOf(e.date)}`, e.amount);

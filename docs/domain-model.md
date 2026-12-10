@@ -14,10 +14,10 @@ be checked against the source.
 ## 0. Foundations
 
 - **All amounts are integer cents.** `1234` means `12,34 €`. (`apps/web/src/utils/formatting.ts`)
-- **The file is the source of truth.** Everything below is derived in-memory from the
-  JSON collections (`accounts`, `budgets`, `transactions`, `transaction_postings`,
-  `moves`, `transfers`, `goals`, `budget_categories`, …) via
-  `Ledger.fromJSON` / `toJSON` (`apps/web/src/models/Ledger.ts`).
+- **Records are the source of truth.** Everything below is derived in memory from the
+  ledger's records ([sync.md §9](./sync.md#9-data-model)), which `Ledger`
+  (`apps/web/src/models/Ledger.ts`) shows as models. Ledger files are imported and exported
+  by `apps/web/src/models/ledgerFile.ts`.
 - **"Future" means dated after the end of today.** Future-dated transactions and transfers
   are excluded from balances and activity until their date arrives
   (`Transaction.isFuture`, `Transfer.isFuture`).
@@ -149,10 +149,8 @@ A statement that an account had a known balance on a date (a reconciliation mark
 the ledger). Not part of inflow/outflow.
 
 ### RecurringTemplate (`apps/web/src/models/RecurringTemplate.ts`)
-A schedule (RRULE) that materializes into ordinary `Transaction`s over time, each linked
-back via `recurringTemplateId`. A `lastGeneratedDate` watermark tracks what has already been
-created so generation is idempotent. See [recurring-transactions.md](./recurring-transactions.md)
-for the full design.
+A rule that generates ordinary `Transaction`s, its occurrences, each linked back via
+`recurringTemplateId`. See [recurring-transactions.md](./recurring-transactions.md).
 
 ---
 

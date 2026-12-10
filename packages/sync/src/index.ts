@@ -2,6 +2,7 @@ export * from "./cell";
 export * from "./client";
 export * from "./clock";
 export * from "./crypto";
+export * from "./keys";
 export * from "./memory";
 export * from "./order";
 export * from "./replica";

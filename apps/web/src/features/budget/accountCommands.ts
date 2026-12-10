@@ -11,7 +11,6 @@ import {
   SquareX,
   Trash2,
 } from "lucide-react";
-import { runInAction } from "mobx";
 import type { Command } from "@/app/commands";
 import { notify } from "@/app/toast";
 import type { Account } from "@/models/Account";
@@ -147,9 +146,8 @@ export function accountCommands(ctx: AccountCommandContext): Command[] {
 export function toggleArchived(ledger: Ledger, account: Account) {
   const archived = account.archived;
   const set = (value: boolean) =>
-    runInAction(() => {
-      account.archived = value;
-      ledger.incrementVersion();
+    ledger.change(account, (a) => {
+      a.archived = value;
     });
   set(!archived);
   notify(`${archived ? "Unarchived" : "Archived"} ${account.name}`, () => set(archived));

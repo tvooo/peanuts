@@ -1,17 +1,50 @@
+import {
+  type Change,
+  compareBytes,
+  derivedId,
+  isId,
+  MIN_HLC,
+  orderAt,
+  type Replica,
+  type Write,
+} from "@peanuts/sync";
 import { endOfMonth, isBefore, isSameDay, isSameMonth, startOfMonth } from "date-fns";
-import { action, computed, observable } from "mobx";
+import { computed, type ObservableMap, observable, runInAction } from "mobx";
 import { Account } from "@/models/Account";
-import { Budget, BudgetCategory } from "@/models/Budget";
-import { Transaction, TransactionPosting } from "@/models/Transaction";
+import { Budget, BudgetCategory, INFLOW_ID } from "@/models/Budget";
+import { Transaction } from "@/models/Transaction";
 import { serializeDate } from "@/utils/dateSerialize";
 import type { Amount, Balance } from "@/utils/types";
 import type { BalanceAssertion } from "./BalanceAssertion";
+import { integer, type Read, sameValue, text, toPlainDate } from "./fields";
 import { Goal } from "./Goal";
+import type { Model } from "./Model";
 import { Move } from "./Move";
-import { CURRENT_VERSION, migrateLedger } from "./migrations";
 import { Payee } from "./Payee";
 import { RecurringTemplate } from "./RecurringTemplate";
+import { hiddenOccurrences, type Occurrence, type Rule } from "./repeats";
 import { Transfer } from "./Transfer";
+
+/** The data model version this client knows (docs/sync.md §9.2) */
+export const SCHEMA = 1;
+
+/** What a ledger needs of a sync client */
+export interface LedgerClient {
+  readonly replica: Replica;
+  set(writes: Write[]): Promise<unknown>;
+  /** Writes due occurrences (docs/sync.md §9.5) */
+  generate(): Promise<unknown>;
+}
+
+export interface LedgerOptions {
+  /** Fingerprint of the person using the ledger, written as moves' `by` */
+  me?: string | null;
+  /** Plain date; occurrences after it are upcoming */
+  today?: string;
+  now?: () => number;
+  /** A write that failed; what it showed is taken back */
+  onError?: (error: unknown) => void;
+}
 
 /** An amount that counts towards a budget's activity; see `Ledger.budgetEffects` */
 export interface BudgetEffect {
@@ -23,235 +56,584 @@ export interface BudgetEffect {
   note: string;
 }
 
-/** Where a moved budget goes. The order of `_budgets` is the order within each group. */
+/** Where a moved envelope goes */
 export type BudgetPlace =
   | { before: Budget }
   | { after: Budget }
-  | { firstIn: BudgetCategory | null };
+  | { firstIn: BudgetCategory | null }
+  | { lastIn: BudgetCategory | null };
 
+/** A row of an account the user can act on */
+export type Entry = Transaction | Transfer;
+
+const KINDS = ["a", "g", "b", "p", "t", "x", "m", "r", "o"] as const;
+type Kind = (typeof KINDS)[number];
+
+const MAKE: Record<Kind, (ledger: Ledger, id: string) => Model> = {
+  a: (ledger, id) => new Account({ ledger, id }),
+  g: (ledger, id) => new BudgetCategory({ ledger, id }),
+  b: (ledger, id) => new Budget({ ledger, id }),
+  p: (ledger, id) => new Payee({ ledger, id }),
+  t: (ledger, id) => new Transaction({ ledger, id }),
+  x: (ledger, id) => new Transfer({ ledger, id }),
+  m: (ledger, id) => new Move({ ledger, id }),
+  r: (ledger, id) => new RecurringTemplate({ ledger, id }),
+  o: (ledger, id) => new Goal({ ledger, id }),
+};
+
+/** Kinds that link to a kind: when its live records change, their links are read again */
+const LINKED_FROM: Partial<Record<Kind, Kind[]>> = {
+  a: ["t", "x", "r"],
+  g: ["b"],
+  b: ["t", "x", "m", "r", "o"],
+  p: ["t", "r"],
+};
+
+const isKind = (prefix: string): prefix is Kind => (KINDS as readonly string[]).includes(prefix);
+
+/** Sorting by order: by `order`, null last, then record ID */
+const byOrder = (
+  a: { order: string | null; id: string },
+  b: { order: string | null; id: string }
+) =>
+  a.order === b.order
+    ? compareBytes(a.id, b.id)
+    : a.order === null
+      ? 1
+      : b.order === null
+        ? -1
+        : compareBytes(a.order, b.order);
+
+interface Staged {
+  write: Write;
+  token: number;
+}
+
+/**
+ * A ledger space as MobX state: live records of the replica as models, with what this tab
+ * wrote shown at once. Changes are writes, one user action per `act`.
+ */
 export class Ledger {
-  @observable
-  accessor isDirty = false;
+  readonly space: string;
+  readonly me: string | null;
 
-  /** Version counter for change detection - incremented on every mutation */
+  private client: LedgerClient;
+  private now: () => number;
+  private onError: (error: unknown) => void;
+  private live = Object.fromEntries(
+    KINDS.map((k) => [k, observable.map<string, Model>({}, { deep: false })])
+  ) as Record<Kind, ObservableMap<string, Model>>;
+  /** Values written but not yet stored, by `record/field` */
+  private pending = new Map<string, { value: unknown; token: number }>();
+  private pendingFields = new Map<string, number>();
+  /** Objects to show for records that become live, so that references to them stay valid */
+  private adopting = new Map<string, Model>();
+  private batch: Map<string, Staged> | null = null;
+  private token = 0;
+  private writing = new Set<Promise<void>>();
+  private unsubscribe: () => void;
+
+  /** Bumped by every change: caches of computed values compare it */
   @observable
   accessor _version = 0;
 
-  lastSavedSnapshot: string = "";
-
-  accounts: Account[] = [];
+  /** Whether anything changed since `markClean` */
+  @observable
+  accessor isDirty = false;
 
   @observable
-  accessor _budgets: Budget[] = [];
+  accessor name: string = "";
 
   @observable
-  accessor payees: Payee[] = [];
+  accessor schema: number = SCHEMA;
 
   @observable
-  accessor transactions: Transaction[] = [];
+  accessor today: string;
 
-  @observable
-  accessor recurringTemplates: RecurringTemplate[] = [];
-
-  @observable
-  accessor moves: Move[] = [];
+  /** New entries opened for editing, shown in their account but not written until saved */
+  readonly unsaved = observable.set<Entry>([], { deep: false });
 
   balanceAssertions: BalanceAssertion[] = [];
-
-  @observable
-  accessor transactionPostings: TransactionPosting[] = [];
-
-  @observable
-  accessor transfers: Transfer[] = [];
-
-  @observable
-  accessor goals: Goal[] = [];
-
-  source: string = "";
-  name: string = "";
   fileName: string = "";
   currency: string = "EUR";
   currencyFormat = "{amount} {code}";
 
-  @observable
-  accessor budgetCategories: BudgetCategory[] = [];
-
-  /** Maps payee ID to the last used budget for that payee (not persisted) */
-  payeeBudgetMap: Map<string, Budget> = new Map();
-
   /** Cache for budget calculations - invalidated on version change */
   private _budgetCacheVersion = -1;
   private _budgetValuesCache: Map<
-    string,
+    number,
     Map<string, { available: Balance; activity: Balance; assigned: Balance }>
   > = new Map();
 
-  /** Cache for account balance calculations - invalidated on version change */
   private _accountBalanceCacheVersion = -1;
   private _accountBalanceCache: Map<string, Balance> = new Map();
 
-  /** Cache for cleared account balance calculations - invalidated on version change */
   private _clearedAccountBalanceCacheVersion = -1;
   private _clearedAccountBalanceCache: Map<string, Balance> = new Map();
 
-  /** Temporary lookup maps used during deserialization for O(1) lookups */
-  private _accountsById?: Map<string, Account>;
-  private _payeesById?: Map<string, Payee>;
-  private _budgetsById?: Map<string, Budget>;
-  private _postingsById?: Map<string, TransactionPosting>;
-  private _budgetCategoriesById?: Map<string, BudgetCategory>;
+  private _effectsVersion = -1;
+  private _effects: (BudgetEffect & { month: number })[] = [];
 
-  /** O(1) account lookup during deserialization */
-  getAccountByIdFast(id: string): Account | undefined {
-    return this._accountsById?.get(id) ?? this.accounts.find((a) => a.id === id);
+  private _payeeBudgetVersion = -1;
+  private _payeeBudgets: Map<string, Budget> = new Map();
+
+  constructor(client: LedgerClient, space: string, options: LedgerOptions = {}) {
+    this.client = client;
+    this.space = space;
+    this.me = options.me ?? null;
+    this.now = options.now ?? Date.now;
+    this.today = options.today ?? toPlainDate(new Date(this.now()));
+    this.onError = options.onError ?? ((error) => console.error(error));
+    this.refresh(client.replica.recordIds(space));
+    this.unsubscribe = client.replica.subscribe((change) => this.applyChange(change));
   }
 
-  /** O(1) payee lookup during deserialization */
-  getPayeeByIdFast(id: string): Payee | undefined {
-    return this._payeesById?.get(id) ?? this.payees.find((p) => p.id === id);
+  /** Stops following the replica */
+  dispose() {
+    this.unsubscribe();
   }
 
-  /** O(1) budget lookup during deserialization */
-  getBudgetByIdFast(id: string): Budget | undefined {
-    return this._budgetsById?.get(id) ?? this._budgets.find((b) => b.id === id);
+  /** A client that knows a lower schema shows the ledger read-only */
+  get readOnly(): boolean {
+    return this.schema > SCHEMA;
   }
 
-  /** O(1) posting lookup during deserialization */
-  getPostingByIdFast(id: string): TransactionPosting | undefined {
-    return this._postingsById?.get(id) ?? this.transactionPostings.find((p) => p.id === id);
-  }
+  // Reading
 
-  /** O(1) budget category lookup during deserialization */
-  getBudgetCategoryByIdFast(id: string): BudgetCategory | undefined {
-    return this._budgetCategoriesById?.get(id) ?? this.budgetCategories.find((c) => c.id === id);
-  }
-
-  static async fromJSON(json: string): Promise<Ledger> {
-    const ledger = new Ledger();
-    ledger.source = json;
-
-    const collections = migrateLedger(JSON.parse(json));
-
-    ledger.name = collections.name || "Untitled Ledger";
-
-    // Phase 1: Parse entities that have no dependencies
-    collections.accounts.forEach((a: any) => {
-      ledger.accounts.push(Account.fromJSON(a, ledger));
-    });
-    // Build lookup map for O(1) access
-    ledger._accountsById = new Map(ledger.accounts.map((a) => [a.id, a]));
-
-    collections.payees.forEach((a: any) => {
-      ledger.payees.push(Payee.fromJSON(a, ledger));
-    });
-    ledger._payeesById = new Map(ledger.payees.map((p) => [p.id, p]));
-
-    collections.budget_categories.forEach((b: any) => {
-      ledger.budgetCategories.push(BudgetCategory.fromJSON(b, ledger));
-    });
-    ledger._budgetCategoriesById = new Map(ledger.budgetCategories.map((c) => [c.id, c]));
-
-    collections.budgets.forEach((b: any) => {
-      ledger._budgets.push(Budget.fromJSON(b, ledger));
-    });
-    ledger._budgetsById = new Map(ledger._budgets.map((b) => [b.id, b]));
-
-    // Phase 2: Parse entities that depend on budgets
-    collections.transaction_postings.forEach((p: any) => {
-      ledger.transactionPostings.push(TransactionPosting.fromJSON(p, ledger));
-    });
-    ledger._postingsById = new Map(ledger.transactionPostings.map((p) => [p.id, p]));
-
-    // Phase 3: Parse entities that depend on accounts, payees, postings
-    collections.transactions.forEach((t: any) => {
-      ledger.transactions.push(Transaction.fromJSON(t, ledger));
-    });
-
-    if (collections.recurring_templates) {
-      collections.recurring_templates.forEach((t: any) => {
-        ledger.recurringTemplates.push(RecurringTemplate.fromJSON(t, ledger));
+  private applyChange(change: Change) {
+    if (change.dropped.includes(this.space)) {
+      runInAction(() => {
+        for (const map of Object.values(this.live)) map.clear();
+        this._version++;
       });
     }
-
-    collections.moves.forEach((m: any) => {
-      ledger.moves.push(Move.fromJSON(m, ledger));
+    const records = new Set<string>();
+    for (const c of change.cells) if (c.space === this.space) records.add(c.record);
+    if (!records.size) return;
+    this.refresh(records);
+    runInAction(() => {
+      this.isDirty = true;
     });
-
-    collections.transfers.forEach((t: any) => {
-      ledger.transfers.push(Transfer.fromJSON(t, ledger));
-    });
-
-    // Parse goals (depends on budgets)
-    if (collections.goals) {
-      collections.goals.forEach((g: any) => {
-        ledger.goals.push(Goal.fromJSON(g, ledger));
-      });
-    }
-
-    // Clear temporary lookup maps to free memory
-    ledger._accountsById = undefined;
-    ledger._payeesById = undefined;
-    ledger._budgetsById = undefined;
-    ledger._postingsById = undefined;
-    ledger._budgetCategoriesById = undefined;
-
-    // Build payee -> budget map from transactions (sorted by date so most recent wins)
-    ledger.buildPayeeBudgetMap();
-
-    return ledger;
   }
 
-  toJSON() {
-    return {
-      version: CURRENT_VERSION,
-      name: this.name,
-      accounts: this.accounts.map((a) => a.toJSON()),
-      budget_categories: this.budgetCategories.map((a) => a.toJSON()),
-      budgets: this._budgets.map((a) => a.toJSON()),
-      payees: this.payees.map((a) => a.toJSON()),
-      transactions: this.transactions.map((a) => a.toJSON()),
-      transaction_postings: this.transactionPostings.map((a) => a.toJSON()),
-      recurring_templates: this.recurringTemplates.map((a) => a.toJSON()),
-      moves: this.moves.map((m) => m.toJSON()),
-      transfers: this.transfers.map((a) => a.toJSON()),
-      goals: this.goals.map((g) => g.toJSON()),
+  private reader(record: string): Read {
+    const { replica } = this.client;
+    return (field) => {
+      const p = this.pending.get(`${record}/${field}`);
+      return p ? p.value : replica.value({ space: this.space, record, field });
     };
+  }
+
+  /** Whether a record has cells here, live or not */
+  hasRecord(record: string) {
+    return this.pendingFields.has(record) || !!this.client.replica.record(this.space, record)?.size;
+  }
+
+  private isTouched(record: string) {
+    if (this.pendingFields.has(record)) return true;
+    for (const e of this.client.replica.record(this.space, record)?.values() ?? [])
+      if (e.hlc !== MIN_HLC) return true;
+    return false;
+  }
+
+  /** Loads records from their cells: live ones as models, others removed */
+  private refresh(records: Iterable<string>) {
+    runInAction(() => {
+      const changedKinds = new Set<Kind>();
+      const loaded: Model[] = [];
+      for (const id of records) {
+        if (id === "ledger") {
+          const read = this.reader(id);
+          this.name = text(read("name"));
+          this.schema = integer(read("schema"), SCHEMA);
+          continue;
+        }
+        const kind = id.slice(0, id.indexOf("_"));
+        if (!isKind(kind) || !isId(kind, id)) continue;
+        const map = this.live[kind];
+        const read = this.reader(id);
+        const created = read("created");
+        const existing = map.get(id);
+        if (!Number.isSafeInteger(created) || read("deleted") === true) {
+          if (existing && map.delete(id)) changedKinds.add(kind);
+          continue;
+        }
+        const model = existing ?? this.adopting.get(id) ?? MAKE[kind](this, id);
+        model.created = created as number;
+        model.load(read);
+        if (model instanceof Transaction) model.touched = this.isTouched(id);
+        if (!existing) {
+          map.set(id, model);
+          changedKinds.add(kind);
+        }
+        loaded.push(model);
+      }
+      for (const model of loaded) model.resolve();
+      const linking = new Set([...changedKinds].flatMap((k) => LINKED_FROM[k] ?? []));
+      for (const kind of linking) for (const model of this.live[kind].values()) model.resolve();
+      this._version++;
+    });
+  }
+
+  private values<M extends Model>(kind: Kind): M[] {
+    return [...this.live[kind].values()] as M[];
+  }
+
+  private lookup<M extends Model>(kind: Kind, id: string | null | undefined): M | null {
+    return id ? ((this.live[kind].get(id) as M | undefined) ?? null) : null;
+  }
+
+  @computed({ keepAlive: true })
+  get accounts(): Account[] {
+    return this.values<Account>("a").sort(byOrder);
+  }
+
+  @computed({ keepAlive: true })
+  get budgetCategories(): BudgetCategory[] {
+    return this.values<BudgetCategory>("g").sort(byOrder);
+  }
+
+  /** Every envelope, "Ready to Assign" included, in shown order within their groups */
+  @computed({ keepAlive: true })
+  get _budgets(): Budget[] {
+    return this.values<Budget>("b").sort(byOrder);
+  }
+
+  @computed({ keepAlive: true })
+  get payees(): Payee[] {
+    return this.values<Payee>("p");
+  }
+
+  /** Transactions shown and counted: in a live account, and not hidden occurrences */
+  @computed({ keepAlive: true })
+  get transactions(): Transaction[] {
+    const hidden = this.hiddenOccurrences;
+    return this.values<Transaction>("t").filter((t) => t.account && !hidden.has(t.id));
+  }
+
+  /** Transfers between live accounts */
+  @computed({ keepAlive: true })
+  get transfers(): Transfer[] {
+    return this.values<Transfer>("x").filter((t) => t.fromAccount && t.toAccount);
+  }
+
+  /** Transactions and transfers hidden because their account isn't live */
+  @computed
+  get orphanCount(): number {
+    return (
+      this.values<Transaction>("t").filter((t) => !t.account).length +
+      this.values<Transfer>("x").filter((t) => !t.fromAccount || !t.toAccount).length
+    );
+  }
+
+  /** Moves that count: those with a month */
+  @computed({ keepAlive: true })
+  get moves(): Move[] {
+    return this.values<Move>("m").filter((m) => m.month);
+  }
+
+  @computed({ keepAlive: true })
+  get recurringTemplates(): RecurringTemplate[] {
+    return this.values<RecurringTemplate>("r");
+  }
+
+  @computed({ keepAlive: true })
+  get goals(): Goal[] {
+    return this.values<Goal>("o");
+  }
+
+  /** Untouched occurrences shown nowhere (docs/sync.md §9.5) */
+  @computed({ keepAlive: true })
+  get hiddenOccurrences(): Set<string> {
+    const byTemplate = new Map<string, Occurrence[]>();
+    for (const t of this.live.t.values() as IterableIterator<Transaction>) {
+      if (!t.recurringTemplateId || !t.occurrence) continue;
+      const list = byTemplate.get(t.recurringTemplateId) ?? [];
+      list.push({
+        id: t.id,
+        occurrence: t.occurrence,
+        date: t.date && toPlainDate(t.date),
+        touched: t.touched,
+      });
+      byTemplate.set(t.recurringTemplateId, list);
+    }
+    const hidden = new Set<string>();
+    for (const [id, occurrences] of byTemplate) {
+      const rule = this.lookup<RecurringTemplate>("r", id)?.rule;
+      if (rule) for (const o of hiddenOccurrences(rule, occurrences, this.today)) hidden.add(o);
+    }
+    return hidden;
   }
 
   getAccount(name: string): Account | undefined {
     return this.accounts.find((a) => a.name === name);
   }
 
+  getAccountByID(id: string | null | undefined): Account | null {
+    return this.lookup("a", id);
+  }
+
   getBudget(name: string): Budget | undefined {
     return this._budgets.find((a) => a.name === name);
   }
 
-  getBudgetByID(id: string): Budget | undefined {
-    return this._budgets.find((a) => a.id === id);
+  getBudgetByID(id: string | null | undefined): Budget | null {
+    return this.lookup("b", id);
   }
 
-  getBudgetCategoryByID(id: string): BudgetCategory | undefined {
-    return this.budgetCategories.find((a) => a.id === id);
+  getBudgetCategoryByID(id: string | null | undefined): BudgetCategory | null {
+    return this.lookup("g", id);
   }
 
   getInflowBudget(): Budget | undefined {
-    return this._budgets.find((a) => a.isToBeBudgeted);
+    return this.lookup<Budget>("b", INFLOW_ID) ?? undefined;
   }
 
-  getPayeeByID(id: string): Payee | undefined {
-    return this.payees.find((a) => a.id === id);
+  getPayeeByID(id: string | null | undefined): Payee | null {
+    return this.lookup("p", id);
   }
 
-  @action
+  getTemplateByID(id: string | null | undefined): RecurringTemplate | null {
+    return this.lookup("r", id);
+  }
+
+  /** A transaction or transfer shown in an account, unsaved ones included */
+  getEntryByID(id: string | null | undefined): Entry | null {
+    if (!id) return null;
+    for (const entry of this.unsaved) if (entry.id === id) return entry;
+    const transaction = this.lookup<Transaction>("t", id);
+    if (transaction && this.transactions.includes(transaction)) return transaction;
+    const transfer = this.lookup<Transfer>("x", id);
+    return transfer && this.transfers.includes(transfer) ? transfer : null;
+  }
+
+  /** Whether the ledger shows this object as a live record */
+  isLive(model: Model): boolean {
+    const kind = model.prefix;
+    return isKind(kind) && this.live[kind].get(model.id) === model;
+  }
+
+  // Writing
+
+  /** Runs `fn` as one user action: what it adds, changes and removes is written with one tick */
+  act<T>(fn: () => T): T {
+    if (this.batch) return fn();
+    const batch = new Map<string, Staged>();
+    this.batch = batch;
+    try {
+      return runInAction(fn);
+    } finally {
+      this.batch = null;
+      this.commit([...batch.values()]);
+    }
+  }
+
+  /** Shows writes at once, and writes them with the action they're part of */
+  private stage(writes: { record: string; field: string; value: unknown }[]) {
+    if (!writes.length) return;
+    const staged = writes.map((w) => ({ write: { space: this.space, ...w }, token: ++this.token }));
+    for (const { write, token } of staged) {
+      const key = `${write.record}/${write.field}`;
+      if (!this.pending.has(key))
+        this.pendingFields.set(write.record, (this.pendingFields.get(write.record) ?? 0) + 1);
+      this.pending.set(key, { value: write.value, token });
+    }
+    runInAction(() => {
+      this.isDirty = true;
+    });
+    this.refresh(new Set(staged.map((s) => s.write.record)));
+    if (!this.batch) {
+      this.commit(staged);
+      return;
+    }
+    for (const s of staged) {
+      const key = `${s.write.record}/${s.write.field}`;
+      this.batch.delete(key);
+      this.batch.set(key, s);
+    }
+  }
+
+  private commit(staged: Staged[]) {
+    if (!staged.length) return;
+    const done: Promise<void> = this.client
+      .set(staged.map((s) => s.write))
+      .then(
+        () => {},
+        (error) => this.onError(error)
+      )
+      .then(() => {
+        for (const { write, token } of staged) {
+          const key = `${write.record}/${write.field}`;
+          if (this.pending.get(key)?.token !== token) continue;
+          this.pending.delete(key);
+          const left = (this.pendingFields.get(write.record) ?? 1) - 1;
+          if (left) this.pendingFields.set(write.record, left);
+          else this.pendingFields.delete(write.record);
+        }
+        this.refresh(new Set(staged.map((s) => s.write.record)));
+        this.writing.delete(done);
+      });
+    this.writing.add(done);
+  }
+
+  /** Resolves once everything written so far is stored */
+  async settled() {
+    while (this.writing.size) await Promise.all([...this.writing]);
+  }
+
+  /** Writes due occurrences once what was written is stored, such as after a template changed */
+  async generate() {
+    await this.settled();
+    await this.client.generate();
+  }
+
+  /**
+   * Writes a draft as a new record. A record that has cells already, such as a conversion's
+   * target, gets every field, and `deleted` false.
+   */
+  add<M extends Model>(model: M): M {
+    if (this.isLive(model)) return model;
+    if (model instanceof Transaction || model instanceof Transfer)
+      runInAction(() => this.unsaved.delete(model));
+    const existing = this.hasRecord(model.id);
+    const writes: { record: string; field: string; value: unknown }[] = [];
+    for (const [field, value] of Object.entries(model.toFields()))
+      if (existing || !sameValue(value, model.defaults[field]))
+        writes.push({ record: model.id, field, value });
+    if (existing && this.reader(model.id)("deleted") !== undefined)
+      writes.push({ record: model.id, field: "deleted", value: false });
+    writes.push({ record: model.id, field: "created", value: model.created ?? this.now() });
+    this.adopting.set(model.id, model);
+    try {
+      this.stage(writes);
+    } finally {
+      this.adopting.delete(model.id);
+    }
+    return model;
+  }
+
+  /** Changes a live record; `fn` sets its new values. A draft just changes. */
+  change<M extends Model>(model: M, fn: (model: M) => void) {
+    if (!this.isLive(model)) {
+      runInAction(() => fn(model));
+      return;
+    }
+    const before = model.toFields();
+    runInAction(() => fn(model));
+    const after = model.toFields();
+    this.stage(
+      Object.keys(after)
+        .filter((field) => !sameValue(before[field], after[field]))
+        .map((field) => ({ record: model.id, field, value: after[field] }))
+    );
+  }
+
+  /** Deletes a record; an unsaved entry is dropped */
+  remove(model: Model) {
+    if ((model instanceof Transaction || model instanceof Transfer) && this.unsaved.has(model)) {
+      runInAction(() => this.unsaved.delete(model));
+      return;
+    }
+    if (this.isLive(model)) this.stage([{ record: model.id, field: "deleted", value: true }]);
+  }
+
+  /** Undoes `remove`, showing the same object again */
+  restore(model: Model) {
+    if (this.isLive(model) || !this.hasRecord(model.id)) return;
+    this.adopting.set(model.id, model);
+    try {
+      this.stage([{ record: model.id, field: "deleted", value: false }]);
+    } finally {
+      this.adopting.delete(model.id);
+    }
+  }
+
+  /** Shows a new entry in its account for editing, without writing it */
+  addUnsaved(entry: Entry) {
+    runInAction(() => this.unsaved.add(entry));
+  }
+
+  /** Writes an edited copy of an entry: creates it if it's unsaved, else writes what changed */
+  save(original: Entry, draft: Entry) {
+    const copy = (entry: Entry) => {
+      if (entry instanceof Transaction && draft instanceof Transaction) entry.copyFrom(draft);
+      else if (entry instanceof Transfer && draft instanceof Transfer) entry.copyFrom(draft);
+    };
+    this.act(() => {
+      if (this.isLive(original)) this.change(original, copy);
+      else {
+        runInAction(() => copy(original));
+        this.add(original);
+      }
+    });
+  }
+
+  @computed
+  get unsavedEntries(): Entry[] {
+    return [...this.unsaved];
+  }
+
+  setName(name: string) {
+    this.stage([{ record: "ledger", field: "name", value: name }]);
+  }
+
+  setToday(today: string) {
+    if (today !== this.today)
+      runInAction(() => {
+        this.today = today;
+      });
+  }
+
+  /** Keys that put a new item last among `items`, and new keys for items that make room */
+  private appendOrder<M extends Model & { order: string | null }>(items: M[], model: M) {
+    const { key, siblings } = orderAt(
+      items.map((item) => ({ item, key: item.order })),
+      items.length
+    );
+    for (const s of siblings)
+      this.change(s.item, (m) => {
+        m.order = s.key;
+      });
+    runInAction(() => {
+      model.order = key;
+    });
+  }
+
+  private envelopesIn(group: BudgetCategory | null, except?: Budget) {
+    return this._budgets.filter(
+      (b) => b !== except && !b.isToBeBudgeted && b.budgetCategory === group
+    );
+  }
+
+  addAccount(account: Account) {
+    this.act(() => {
+      this.appendOrder(this.accounts, account);
+      this.add(account);
+    });
+  }
+
   addBudget(budget: Budget) {
-    this._budgets.push(budget);
-    this.incrementVersion();
+    this.act(() => {
+      this.appendOrder(this.envelopesIn(budget.budgetCategory), budget);
+      this.add(budget);
+    });
+  }
+
+  addBudgetCategory(category: BudgetCategory) {
+    this.act(() => {
+      this.appendOrder(this.budgetCategories, category);
+      this.add(category);
+    });
+  }
+
+  addPayee(payee: Payee) {
+    this.add(payee);
   }
 
   /** Moves into or out of `budget` for `month`, newest first */
   movesFor(budget: Budget, month: Date): Move[] {
     return this.moves
-      .filter((m) => (m.from === budget || m.to === budget) && isSameMonth(m.month, month))
+      .filter((m) => (m.from === budget || m.to === budget) && isSameMonth(m.month!, month))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
@@ -261,7 +643,7 @@ export class Ledger {
     for (const m of this.moves) {
       const amount = m.amountFor(budget);
       if (amount === 0) continue;
-      const key = serializeDate(startOfMonth(m.month));
+      const key = serializeDate(startOfMonth(m.month!));
       result.set(key, (result.get(key) ?? 0) + amount);
     }
     return result;
@@ -269,18 +651,18 @@ export class Ledger {
 
   /**
    * Makes what `budget` got in `month` come to `amount`, moving the difference from or to
-   * "To be budgeted". Changing it again on the same day adjusts that day's move.
+   * "To be budgeted". Changing it again on the same day adjusts that day's move of one's own.
    */
-  @action
   setAssigned(budget: Budget, month: Date, amount: Amount) {
     const inflow = this.getInflowBudget();
     if (!inflow || budget === inflow) return;
     const difference = amount - this.budgetAssignedForMonth(budget, month);
     if (difference === 0) return;
 
-    const now = new Date();
+    const now = new Date(this.now());
     const today = this.movesFor(budget, month).find(
-      (m) => m.otherThan(budget) === inflow && !m.note && isSameDay(m.createdAt, now)
+      (m) =>
+        m.otherThan(budget) === inflow && !m.note && m.by === this.me && isSameDay(m.createdAt, now)
     );
     if (!today) {
       this.moveAssigned(inflow, budget, month, difference);
@@ -291,14 +673,14 @@ export class Ledger {
       this.removeMove(today);
       return;
     }
-    today.from = net > 0 ? inflow : budget;
-    today.to = net > 0 ? budget : inflow;
-    today.amount = Math.abs(net);
-    this.incrementVersion();
+    this.change(today, (m) => {
+      m.from = net > 0 ? inflow : budget;
+      m.to = net > 0 ? budget : inflow;
+      m.amount = Math.abs(net);
+    });
   }
 
   /** Moves `amount` from one envelope to another for `month`; a negative amount goes the other way */
-  @action
   moveAssigned(from: Budget, to: Budget, month: Date, amount: Amount, note = ""): Move | null {
     if (from === to || amount === 0) return null;
     const move = new Move({ ledger: this, id: null });
@@ -307,65 +689,56 @@ export class Ledger {
     move.amount = Math.abs(amount);
     move.month = startOfMonth(month);
     move.note = note;
-    this.moves.push(move);
-    this.incrementVersion();
-    return move;
+    move.by = this.me;
+    return this.add(move);
   }
 
-  @action
   removeMove(move: Move) {
-    const index = this.moves.indexOf(move);
-    if (index === -1) return;
-    this.moves.splice(index, 1);
-    this.incrementVersion();
+    this.remove(move);
   }
 
   /** Puts back a removed move */
-  @action
   restoreMove(move: Move) {
-    if (this.moves.includes(move)) return;
-    this.moves.push(move);
-    this.incrementVersion();
+    this.restore(move);
   }
 
-  /** Moves `budget` next to another one, joining its group, or to the top of a group */
-  @action
+  /** Moves `budget` next to another one, joining its group, or to the top or end of a group */
   moveBudget(budget: Budget, place: BudgetPlace) {
     const next = "before" in place ? place.before : "after" in place ? place.after : null;
     if (next === budget) return;
-    const list = this._budgets;
-    const from = list.indexOf(budget);
-    const fromGroup = budget.budgetCategory;
-    list.splice(from, 1);
-    const group = next ? next.budgetCategory : "firstIn" in place ? place.firstIn : null;
-    const at = next
-      ? list.indexOf(next) + ("after" in place ? 1 : 0)
-      : list.findIndex((b) => !b.isToBeBudgeted && b.budgetCategory === group);
-    list.splice(at === -1 ? list.length : at, 0, budget);
-    budget.budgetCategory = group;
-    // Dropped where it was: nothing to save
-    if (list.indexOf(budget) !== from || group !== fromGroup) this.incrementVersion();
+    const group = next
+      ? next.budgetCategory
+      : "firstIn" in place
+        ? place.firstIn
+        : (place as { lastIn: BudgetCategory | null }).lastIn;
+    const siblings = this.envelopesIn(group, budget);
+    const index = next
+      ? siblings.indexOf(next) + ("after" in place ? 1 : 0)
+      : "firstIn" in place
+        ? 0
+        : siblings.length;
+    // Dropped where it was: nothing to write
+    if (budget.budgetCategory === group && this.envelopesIn(group).indexOf(budget) === index)
+      return;
+    const { key, siblings: moved } = orderAt(
+      siblings.map((item) => ({ item, key: item.order })),
+      index
+    );
+    this.act(() => {
+      for (const s of moved)
+        this.change(s.item, (b) => {
+          b.order = s.key;
+        });
+      this.change(budget, (b) => {
+        b.order = key;
+        b.budgetCategory = group;
+      });
+    });
   }
 
-  @action
-  addBudgetCategory(category: BudgetCategory) {
-    this.budgetCategories.push(category);
-    this.incrementVersion();
-  }
-
-  @action
+  /** Deletes a group; its envelopes become ungrouped */
   removeBudgetCategory(category: BudgetCategory) {
-    // Unassign all budgets from this category
-    for (const budget of this._budgets) {
-      if (budget.budgetCategory === category) {
-        budget.budgetCategory = null;
-      }
-    }
-    const index = this.budgetCategories.indexOf(category);
-    if (index !== -1) {
-      this.budgetCategories.splice(index, 1);
-    }
-    this.incrementVersion();
+    this.remove(category);
   }
 
   /**
@@ -373,74 +746,93 @@ export class Ledger {
    * are repointed, their names and import aliases become import aliases of
    * the target (so future imports match it), and they are deleted.
    */
-  @action
   mergePayees(target: Payee, sources: Payee[]) {
-    const sourceIds = new Set(sources.filter((p) => p.id !== target.id).map((p) => p.id));
-    if (sourceIds.size === 0) return;
-
-    for (const transaction of this.transactions) {
-      if (transaction.payee && sourceIds.has(transaction.payee.id)) {
-        transaction.payee = target;
-      }
-    }
-    for (const template of this.recurringTemplates) {
-      if (template.payee && sourceIds.has(template.payee.id)) {
-        template.payee = target;
-      }
-    }
-    for (const source of sources) {
-      if (!sourceIds.has(source.id)) continue;
-      target.addImportName(source.name);
-      for (const name of source.importNames) {
-        target.addImportName(name);
-      }
-    }
-    this.payees = this.payees.filter((p) => !sourceIds.has(p.id));
-    this.buildPayeeBudgetMap();
-    this.incrementVersion();
-  }
-
-  @action
-  incrementVersion() {
-    this._version++;
-  }
-
-  @action
-  markClean() {
-    this.isDirty = false;
-  }
-
-  @action
-  markDirty() {
-    this.isDirty = true;
-    this.incrementVersion();
-  }
-
-  @action
-  deleteTransaction(transaction: Transaction) {
-    // Remove associated postings
-    transaction.postings.forEach((posting) => {
-      const postingIndex = this.transactionPostings.findIndex((p) => p.id === posting.id);
-      if (postingIndex !== -1) {
-        this.transactionPostings.splice(postingIndex, 1);
-      }
+    const merged = sources.filter((p) => p.id !== target.id);
+    if (merged.length === 0) return;
+    const ids = new Set(merged.map((p) => p.id));
+    this.act(() => {
+      for (const t of this.values<Transaction>("t"))
+        if (t.payee && ids.has(t.payee.id))
+          this.change(t, (x) => {
+            x.payee = target;
+          });
+      for (const r of this.recurringTemplates)
+        if (r.payee && ids.has(r.payee.id))
+          this.change(r, (x) => {
+            x.payee = target;
+          });
+      const names = new Set(target.importNames);
+      for (const source of merged)
+        for (const name of [source.name, ...source.importNames]) {
+          const trimmed = name.trim();
+          if (trimmed) names.add(trimmed);
+        }
+      this.change(target, (p) => {
+        p.importNames = [...names];
+      });
+      for (const source of merged) this.remove(source);
     });
-    // Remove transaction
-    const transactionIndex = this.transactions.findIndex((t) => t.id === transaction.id);
-    if (transactionIndex !== -1) {
-      this.transactions.splice(transactionIndex, 1);
-    }
-    this.incrementVersion();
   }
 
-  @action
-  deleteTransfer(transfer: Transfer) {
-    const transferIndex = this.transfers.findIndex((t) => t.id === transfer.id);
-    if (transferIndex !== -1) {
-      this.transfers.splice(transferIndex, 1);
-    }
-    this.incrementVersion();
+  markClean() {
+    runInAction(() => {
+      this.isDirty = false;
+    });
   }
+
+  deleteTransaction(transaction: Transaction) {
+    this.remove(transaction);
+  }
+
+  deleteTransfer(transfer: Transfer) {
+    this.remove(transfer);
+  }
+
+  /** Makes a transaction the first occurrence of a new template (docs/sync.md §9.5) */
+  convertToTemplate(
+    transaction: Transaction,
+    rule: Omit<Rule, "start">,
+    values?: Partial<Pick<RecurringTemplate, "account" | "payee" | "budget" | "amount" | "note">>
+  ): RecurringTemplate {
+    const date = toPlainDate(transaction.date ?? new Date(this.now()));
+    const template = new RecurringTemplate({
+      ledger: this,
+      id: derivedId("r", `template|${transaction.id}`),
+    });
+    template.rule = { ...rule, start: date };
+    template.account = values?.account ?? transaction.account;
+    template.payee = values?.payee !== undefined ? values.payee : transaction.payee;
+    template.budget =
+      values?.budget !== undefined ? values.budget : (transaction.postings[0]?.budget ?? null);
+    template.note = values?.note ?? transaction.postings[0]?.note ?? "";
+    template.amount = values?.amount ?? transaction.amount;
+    this.act(() => {
+      this.change(transaction, (t) => {
+        t.recurringTemplateId = template.id;
+        t.occurrence = date;
+      });
+      this.add(template);
+    });
+    return template;
+  }
+
+  /** Deletes a template and its untouched upcoming occurrences; the others stay as they are */
+  deleteTemplate(template: RecurringTemplate) {
+    const upcoming = this.values<Transaction>("t").filter(
+      (t) =>
+        t.recurringTemplateId === template.id &&
+        t.occurrence &&
+        !t.touched &&
+        t.date &&
+        toPlainDate(t.date) > this.today
+    );
+    this.act(() => {
+      this.remove(template);
+      for (const t of upcoming) this.remove(t);
+    });
+  }
+
+  // Figures
 
   /**
    * Returns transactions up to and including the given month, excluding tracking accounts.
@@ -490,111 +882,52 @@ export class Ledger {
     );
   }
 
-  /**
-   * Compute all account balances in a single pass.
-   * Returns a Map from account ID to balance.
-   */
+  /** Every account's balance, by account ID */
   getAllAccountBalances(): Map<string, Balance> {
-    // Check cache validity
-    if (this._accountBalanceCacheVersion === this._version) {
-      return this._accountBalanceCache;
-    }
-
-    // Clear and recompute
+    if (this._accountBalanceCacheVersion === this._version) return this._accountBalanceCache;
     const result = new Map<string, Balance>();
-
-    // Initialize all accounts to 0
-    for (const account of this.accounts) {
-      result.set(account.id, 0);
-    }
-
-    // Single pass through transactions
+    for (const account of this.accounts) result.set(account.id, 0);
     for (const t of this.transactions) {
       if (t.isFuture || !t.account) continue;
-      const current = result.get(t.account.id) ?? 0;
-      result.set(t.account.id, current + t.amount);
+      result.set(t.account.id, (result.get(t.account.id) ?? 0) + t.amount);
     }
-
-    // Single pass through transfers
     for (const t of this.transfers) {
       if (t.isFuture) continue;
-
-      if (t.fromAccount) {
-        const current = result.get(t.fromAccount.id) ?? 0;
-        result.set(t.fromAccount.id, current - t.amount);
-      }
-      if (t.toAccount) {
-        const current = result.get(t.toAccount.id) ?? 0;
-        result.set(t.toAccount.id, current + t.amount);
-      }
+      if (t.fromAccount)
+        result.set(t.fromAccount.id, (result.get(t.fromAccount.id) ?? 0) - t.amount);
+      if (t.toAccount) result.set(t.toAccount.id, (result.get(t.toAccount.id) ?? 0) + t.amount);
     }
-
-    // Cache the result
     this._accountBalanceCache = result;
     this._accountBalanceCacheVersion = this._version;
-
     return result;
   }
 
-  /**
-   * Get the balance for a specific account using cached computation.
-   */
   getAccountBalance(account: Account): Balance {
     return this.getAllAccountBalances().get(account.id) ?? 0;
   }
 
-  /**
-   * Compute all cleared account balances in a single pass.
-   * Returns a Map from account ID to cleared balance.
-   * Only includes transactions/transfers with status "cleared".
-   */
+  /** Every account's balance of cleared entries, by account ID */
   getAllClearedAccountBalances(): Map<string, Balance> {
-    // Check cache validity
-    if (this._clearedAccountBalanceCacheVersion === this._version) {
+    if (this._clearedAccountBalanceCacheVersion === this._version)
       return this._clearedAccountBalanceCache;
-    }
-
-    // Clear and recompute
     const result = new Map<string, Balance>();
-
-    // Initialize all accounts to 0
-    for (const account of this.accounts) {
-      result.set(account.id, 0);
-    }
-
-    // Single pass through transactions - only cleared ones
+    for (const account of this.accounts) result.set(account.id, 0);
     for (const t of this.transactions) {
       if (t.isFuture || !t.account || t.status !== "cleared") continue;
-      const current = result.get(t.account.id) ?? 0;
-      result.set(t.account.id, current + t.amount);
+      result.set(t.account.id, (result.get(t.account.id) ?? 0) + t.amount);
     }
-
-    // Single pass through transfers - check status for each side
     for (const t of this.transfers) {
       if (t.isFuture) continue;
-
-      // For fromAccount, check fromStatus
-      if (t.fromAccount && t.fromStatus === "cleared") {
-        const current = result.get(t.fromAccount.id) ?? 0;
-        result.set(t.fromAccount.id, current - t.amount);
-      }
-      // For toAccount, check toStatus
-      if (t.toAccount && t.toStatus === "cleared") {
-        const current = result.get(t.toAccount.id) ?? 0;
-        result.set(t.toAccount.id, current + t.amount);
-      }
+      if (t.fromAccount && t.fromStatus === "cleared")
+        result.set(t.fromAccount.id, (result.get(t.fromAccount.id) ?? 0) - t.amount);
+      if (t.toAccount && t.toStatus === "cleared")
+        result.set(t.toAccount.id, (result.get(t.toAccount.id) ?? 0) + t.amount);
     }
-
-    // Cache the result
     this._clearedAccountBalanceCache = result;
     this._clearedAccountBalanceCacheVersion = this._version;
-
     return result;
   }
 
-  /**
-   * Get the cleared balance for a specific account using cached computation.
-   */
   getClearedAccountBalance(account: Account): Balance {
     return this.getAllClearedAccountBalances().get(account.id) ?? 0;
   }
@@ -603,29 +936,35 @@ export class Ledger {
     return this.transactions.filter((tr) => tr.account === account);
   }
 
+  /** What an account's register shows, unsaved entries included */
   transactionsAndBalancesForAccount(account: Account) {
     return [
       ...this.transactions.filter((tr) => tr.account === account),
       ...this.balanceAssertions.filter((tr) => tr.account === account),
       ...this.transfers.filter((tr) => tr.fromAccount === account || tr.toAccount === account),
+      ...this.unsavedEntries.filter((e) =>
+        e instanceof Transaction
+          ? e.account === account
+          : e.fromAccount === account || e.toAccount === account
+      ),
     ];
   }
 
   activityForMonth(date: Date): Balance {
-    const activity = this.transactions
-      // Include transactions up to end of month, but exclude future (after today)
-      .filter((t) => isBefore(t.date!, endOfMonth(date)) && !t.isFuture)
-      // Exclude tracking accounts from budget calculations
-      .filter((t) => t.account?.type !== "tracking")
-      .reduce((sum, t) => sum + t.amount, 0);
-
-    return activity;
+    return (
+      this.transactions
+        // Include transactions up to end of month, but exclude future (after today)
+        .filter((t) => isBefore(t.date!, endOfMonth(date)) && !t.isFuture)
+        // Exclude tracking accounts from budget calculations
+        .filter((t) => t.account?.type !== "tracking")
+        .reduce((sum, t) => sum + t.amount, 0)
+    );
   }
 
   /** What all envelopes got in the month, from "To be budgeted" */
   assignedForMonth(date: Date): Balance {
     return this.moves
-      .filter((m) => isSameMonth(m.month, date))
+      .filter((m) => isSameMonth(m.month!, date))
       .reduce((sum, m) => sum + handedOut(m), 0);
   }
 
@@ -633,7 +972,7 @@ export class Ledger {
   assignedAfterMonth(date: Date): Balance {
     const endOfGivenMonth = endOfMonth(date);
     return this.moves
-      .filter((m) => m.month > endOfGivenMonth)
+      .filter((m) => m.month! > endOfGivenMonth)
       .reduce((sum, m) => sum + handedOut(m), 0);
   }
 
@@ -653,10 +992,10 @@ export class Ledger {
    * This is activity on the "To Be Budgeted" budget after the given month.
    */
   inflowAfterMonth(date: Date): Balance {
-    const endOfGivenMonth = endOfMonth(date);
+    const month = monthKey(date);
     let total = 0;
-    for (const effect of this.budgetEffects()) {
-      if (effect.budget.isToBeBudgeted && effect.date > endOfGivenMonth) total += effect.amount;
+    for (const effect of this.effects()) {
+      if (effect.budget.isToBeBudgeted && effect.month > month) total += effect.amount;
     }
     return total;
   }
@@ -667,6 +1006,19 @@ export class Ledger {
    * (to the transfer's budget, or "To be budgeted").
    */
   *budgetEffects(): Generator<BudgetEffect> {
+    yield* this.effects();
+  }
+
+  /** Budget effects with their months, for this version */
+  private effects() {
+    if (this._effectsVersion !== this._version) {
+      this._effects = [...this.findEffects()].map((e) => ({ ...e, month: monthKey(e.date) }));
+      this._effectsVersion = this._version;
+    }
+    return this._effects;
+  }
+
+  private *findEffects(): Generator<BudgetEffect> {
     for (const t of this.transactions) {
       if (t.isFuture || t.account?.type === "tracking" || !t.date) continue;
       for (const p of t.postings) {
@@ -698,63 +1050,40 @@ export class Ledger {
     }
   }
 
-  /**
-   * Get the month key for caching
-   */
-  private getMonthKey(date: Date): string {
-    return `${date.getFullYear()}-${date.getMonth()}`;
-  }
-
-  /**
-   * Compute all budget values for a month in a single pass.
-   * Returns a Map from budget ID to { available, activity, assigned }
-   */
+  /** Every envelope's available, activity and assigned for a month, by envelope ID */
   getAllBudgetValuesForMonth(
     date: Date
   ): Map<string, { available: Balance; activity: Balance; assigned: Balance }> {
-    const monthKey = this.getMonthKey(date);
-
-    // Check cache validity
+    const month = monthKey(date);
     if (this._budgetCacheVersion === this._version) {
-      const cached = this._budgetValuesCache.get(monthKey);
-      if (cached) {
-        return cached;
-      }
+      const cached = this._budgetValuesCache.get(month);
+      if (cached) return cached;
     } else {
-      // Version changed, clear entire cache
       this._budgetValuesCache.clear();
       this._budgetCacheVersion = this._version;
     }
 
-    const endOfMonthDate = endOfMonth(date);
-
-    // Initialize accumulators for all budgets
     const result = new Map<
       string,
-      {
-        available: Balance;
-        activity: Balance;
-        assigned: Balance;
-        activityThrough: Balance; // Activity through end of month (for available calc)
-      }
+      { available: Balance; activity: Balance; assigned: Balance; activityThrough: Balance }
     >();
-
     for (const budget of this._budgets) {
       result.set(budget.id, { available: 0, activity: 0, assigned: 0, activityThrough: 0 });
     }
 
-    for (const effect of this.budgetEffects()) {
+    for (const effect of this.effects()) {
       const acc = result.get(effect.budget.id);
       if (!acc) continue;
-      if (isSameMonth(effect.date, date)) acc.activity += effect.amount;
-      if (isBefore(effect.date, endOfMonthDate)) acc.activityThrough += effect.amount;
+      if (effect.month === month) acc.activity += effect.amount;
+      if (effect.month <= month) acc.activityThrough += effect.amount;
     }
 
     // Moves give envelopes money; "To be budgeted" gets nothing assigned, its available drops
     let totalAssignedThroughMonth = 0;
     for (const m of this.moves) {
-      if (!isBefore(m.month, endOfMonthDate)) continue;
-      const isInMonth = isSameMonth(m.month, date);
+      const moveMonth = monthKey(m.month!);
+      if (moveMonth > month) continue;
+      const isInMonth = moveMonth === month;
       for (const [budget, amount] of [
         [m.to, m.amount],
         [m.from, -m.amount],
@@ -768,88 +1097,55 @@ export class Ledger {
       }
     }
 
-    // Finalize available calculations
-    for (const [budgetId, acc] of result) {
-      const budget = this._budgets.find((b) => b.id === budgetId);
-      if (budget?.isToBeBudgeted) {
-        // "To be budgeted" = all activity - everything moved to other envelopes
-        acc.available = acc.activityThrough - totalAssignedThroughMonth;
-      } else {
-        // Regular budget: available = assigned + activity
-        acc.available += acc.activityThrough;
-      }
-    }
-
-    // Convert to final format (remove activityThrough)
     const finalResult = new Map<
       string,
       { available: Balance; activity: Balance; assigned: Balance }
     >();
     for (const [budgetId, acc] of result) {
-      finalResult.set(budgetId, {
-        available: acc.available,
-        activity: acc.activity,
-        assigned: acc.assigned,
-      });
+      const available =
+        budgetId === INFLOW_ID
+          ? // "To be budgeted" = all activity - everything moved to other envelopes
+            acc.activityThrough - totalAssignedThroughMonth
+          : acc.available + acc.activityThrough;
+      finalResult.set(budgetId, { available, activity: acc.activity, assigned: acc.assigned });
     }
 
-    // Cache the result
-    this._budgetValuesCache.set(monthKey, finalResult);
-
+    this._budgetValuesCache.set(month, finalResult);
     return finalResult;
   }
 
   budgetAvailableForMonth(budget: Budget, date: Date): Balance {
-    const values = this.getAllBudgetValuesForMonth(date);
-    return values.get(budget.id)?.available ?? 0;
+    return this.getAllBudgetValuesForMonth(date).get(budget.id)?.available ?? 0;
   }
 
   budgetActivityForMonth(budget: Budget, date: Date): Balance {
-    const values = this.getAllBudgetValuesForMonth(date);
-    return values.get(budget.id)?.activity ?? 0;
+    return this.getAllBudgetValuesForMonth(date).get(budget.id)?.activity ?? 0;
   }
 
   budgetAssignedForMonth(budget: Budget, date: Date): Balance {
-    const values = this.getAllBudgetValuesForMonth(date);
-    return values.get(budget.id)?.assigned ?? 0;
+    return this.getAllBudgetValuesForMonth(date).get(budget.id)?.assigned ?? 0;
   }
 
   /**
-   * Builds the payee -> budget map from existing transactions.
-   * Transactions are sorted by date so the most recent budget wins.
-   */
-  buildPayeeBudgetMap() {
-    this.payeeBudgetMap.clear();
-
-    // Sort transactions by date (oldest first so newest overwrites)
-    const sortedTransactions = [...this.transactions].sort((a, b) => {
-      if (!a.date || !b.date) return 0;
-      return a.date.getTime() - b.date.getTime();
-    });
-
-    sortedTransactions.forEach((t) => {
-      this.updatePayeeBudget(t);
-    });
-  }
-
-  /**
-   * Updates the payee -> budget mapping for a transaction.
-   * Call this when a transaction is saved. Tracking accounts don't count: their categories have no effect.
-   */
-  updatePayeeBudget(transaction: Transaction) {
-    if (!transaction.needsCategory) return;
-    if (transaction.payee && transaction.postings.length > 0 && transaction.postings[0].budget) {
-      this.payeeBudgetMap.set(transaction.payee.id, transaction.postings[0].budget);
-    }
-  }
-
-  /**
-   * Gets the last used budget for a payee, if any.
+   * The category of the payee's latest transaction in a budget account, if any.
    */
   getLastBudgetForPayee(payeeId: string): Budget | undefined {
-    return this.payeeBudgetMap.get(payeeId);
+    if (this._payeeBudgetVersion !== this._version) {
+      const map = new Map<string, Budget>();
+      const dated = this.transactions.filter((t) => t.date);
+      dated.sort((a, b) => a.date!.getTime() - b.date!.getTime());
+      for (const t of dated) {
+        const budget = t.postings[0]?.budget;
+        if (t.needsCategory && t.payee && budget) map.set(t.payee.id, budget);
+      }
+      this._payeeBudgets = map;
+      this._payeeBudgetVersion = this._version;
+    }
+    return this._payeeBudgets.get(payeeId);
   }
 }
+
+const monthKey = (date: Date) => date.getFullYear() * 12 + date.getMonth();
 
 /** What a move gives the envelopes, not counting "To be budgeted" */
 function handedOut(move: Move): Amount {

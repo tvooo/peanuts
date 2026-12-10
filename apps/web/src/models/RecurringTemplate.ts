@@ -1,54 +1,30 @@
-import { startOfDay } from "date-fns";
-import { computed, observable } from "mobx";
-import { RRule } from "rrule";
-import { deserializeDate, serializeDate } from "@/utils/dateSerialize";
+import { computed, observable, toJS } from "mobx";
+import type { RRule } from "rrule";
 import type { Amount } from "@/utils/types";
 import type { Account } from "./Account";
 import type { Budget } from "./Budget";
-import type { Ledger } from "./Ledger";
+import { dateOf, type Fields, integer, link, type Read, text } from "./fields";
 import { Model } from "./Model";
 import type { Payee } from "./Payee";
-
-/**
- * Convert a local date to a UTC date with the same year/month/day values.
- * RRule works best with UTC dates - using local dates can cause off-by-one
- * day errors when the local timezone is ahead of UTC.
- */
-function toUTCDate(date: Date): Date {
-  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-}
-
-/**
- * Convert a UTC date back to a local date with the same year/month/day values.
- */
-function fromUTCDate(date: Date): Date {
-  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
+import { dayBefore, firstAfter, type Rule, readRule, rruleOf, toRRule } from "./repeats";
+import type { Transaction } from "./Transaction";
 
 export class RecurringTemplate extends Model {
-  @observable
-  accessor rruleString: string = "FREQ=MONTHLY;BYMONTHDAY=1"; // Default: monthly on 1st
-
-  /**
-   * Watermark: the occurrence date of the most recently materialized
-   * transaction. This is the single source of truth for what has already been
-   * generated. `null` means nothing has been generated yet. Generation only
-   * ever creates occurrences strictly after this date.
-   */
-  @observable
-  accessor lastGeneratedDate: Date | null = null;
+  static readonly defaults: Fields = {
+    rule: null,
+    account: null,
+    payee: null,
+    envelope: null,
+    amount: 0,
+    note: "",
+  };
 
   @observable
-  accessor startDate: Date = new Date();
+  accessor rule: Rule | null = null;
 
-  @observable
-  accessor endDate: Date | null = null;
-
-  // Transaction template data
   @observable
   accessor account: Account | null = null;
 
-  // Posting template data (single posting for now)
   @observable
   accessor amount: Amount = 0;
 
@@ -61,120 +37,93 @@ export class RecurringTemplate extends Model {
   @observable
   accessor note: string = "";
 
+  /** For a draft: the transaction it's made from, which becomes its first occurrence */
+  source: Transaction | null = null;
+
+  private refs = {
+    account: null as string | null,
+    payee: null as string | null,
+    envelope: null as string | null,
+  };
+
+  get prefix() {
+    return "r";
+  }
+
+  get defaults() {
+    return RecurringTemplate.defaults;
+  }
+
+  toFields(): Fields {
+    return {
+      rule: toJS(this.rule),
+      account: this.account?.id ?? null,
+      payee: this.payee?.id ?? null,
+      envelope: this.budget?.id ?? null,
+      amount: this.amount,
+      note: this.note,
+    };
+  }
+
+  load(read: Read) {
+    this.refs = {
+      account: link(read("account"), "a"),
+      payee: link(read("payee"), "p"),
+      envelope: link(read("envelope"), "b"),
+    };
+    const rule = read("rule");
+    if (JSON.stringify(rule) !== JSON.stringify(this.rule)) this.rule = readRule(rule);
+    this.amount = integer(read("amount"));
+    this.note = text(read("note"));
+  }
+
+  resolve() {
+    this.account = this.ledger.getAccountByID(this.refs.account);
+    this.payee = this.ledger.getPayeeByID(this.refs.payee);
+    this.budget = this.ledger.getBudgetByID(this.refs.envelope);
+  }
+
+  get startDate(): Date | null {
+    return this.rule ? dateOf(this.rule.start) : null;
+  }
+
+  get endDate(): Date | null {
+    return this.rule?.end ? dateOf(this.rule.end) : null;
+  }
+
+  /** The rule as an RRule, for describing it */
   @computed
-  get rrule(): RRule {
-    try {
-      const parsed = RRule.fromString(this.rruleString);
-      const opts = parsed.options;
-      // Create a NEW RRule with the correct dtstart - mutating options.dtstart
-      // after parsing doesn't properly affect interval-based calculations.
-      // Use UTC date to avoid timezone-related off-by-one day errors.
-      // Reset byhour/byminute/bysecond to midnight to avoid time-of-day issues.
-      // Note: RRule separates BYMONTHDAY into bymonthday (positive) and bynmonthday (negative),
-      // but the constructor expects them combined in bymonthday, so we recombine them.
-      const combinedBymonthday = [...(opts.bymonthday || []), ...(opts.bynmonthday || [])];
-      return new RRule({
-        freq: opts.freq,
-        interval: opts.interval,
-        wkst: opts.wkst,
-        count: opts.count,
-        until: opts.until,
-        bysetpos: opts.bysetpos,
-        bymonth: opts.bymonth,
-        bymonthday: combinedBymonthday.length > 0 ? combinedBymonthday : undefined,
-        byyearday: opts.byyearday,
-        byweekno: opts.byweekno,
-        byweekday: opts.byweekday,
-        dtstart: toUTCDate(this.startDate),
-        byhour: [0],
-        byminute: [0],
-        bysecond: [0],
-      });
-    } catch (e) {
-      console.error("Invalid RRULE string:", this.rruleString, e);
-      // Return a default monthly rule
-      return new RRule({ freq: RRule.MONTHLY, bymonthday: 1, dtstart: toUTCDate(this.startDate) });
-    }
+  get rrule(): RRule | null {
+    return this.rule ? rruleOf(toRRule(this.rule), this.rule.start) : null;
   }
 
   @computed
   get scheduleDescription(): string {
-    try {
-      return this.rrule.toText();
-    } catch {
-      return "Invalid schedule";
-    }
+    return this.rrule?.toText() ?? "No schedule";
   }
 
-  /**
-   * The first occurrence strictly after `fromDate`, or `null` if the rule is
-   * exhausted (e.g. COUNT or UNTIL reached). Returning `null` lets the
-   * generator stop cleanly instead of looping on a fallback date.
-   */
-  calculateNextOccurrence(fromDate: Date): Date | null {
-    try {
-      const rule = this.rrule;
-      // Convert to UTC for RRule calculation to avoid timezone issues
-      const fromUTC = toUTCDate(fromDate);
-      const next = rule.after(fromUTC, false); // not inclusive
-      if (!next) return null;
-      // Convert back from UTC to local date
-      return startOfDay(fromUTCDate(next));
-    } catch (e) {
-      console.error("Error calculating next occurrence:", e);
-      return null;
-    }
+  /** About what it books a month */
+  get monthlyAmount(): Amount {
+    const rule = this.rule;
+    if (!rule) return 0;
+    const perMonth = { day: 30, week: 4 * (rule.weekdays?.length ?? 1), month: 1, year: 1 / 12 };
+    return (this.amount * perMonth[rule.unit]) / rule.every;
   }
 
-  /**
-   * The next occurrence on or after today, for display ("Next date").
-   * Clamped to `endDate`. Returns `null` if the schedule has no more
-   * occurrences.
-   */
+  /** "Daily", "Weekly", "Biweekly", "Monthly", "Yearly" or "Other" */
+  get recurrence(): string {
+    const rule = this.rule;
+    if (!rule) return "Other";
+    if (rule.unit === "week" && rule.every <= 2) return rule.every === 2 ? "Biweekly" : "Weekly";
+    if (rule.every !== 1) return "Other";
+    return { day: "Daily", week: "Weekly", month: "Monthly", year: "Yearly" }[rule.unit];
+  }
+
+  /** The next date on or after today */
   @computed
   get nextOccurrence(): Date | null {
-    try {
-      const next = this.rrule.after(toUTCDate(startOfDay(new Date())), true);
-      if (!next) return null;
-      const local = startOfDay(fromUTCDate(next));
-      if (this.endDate && local > startOfDay(this.endDate)) return null;
-      return local;
-    } catch (e) {
-      console.error("Error calculating next occurrence:", e);
-      return null;
-    }
-  }
-
-  static fromJSON(json: any, ledger: Ledger): RecurringTemplate {
-    const template = new RecurringTemplate({ id: json.id, ledger });
-    template.rruleString = json.rrule_string || "FREQ=MONTHLY;BYMONTHDAY=1";
-    template.lastGeneratedDate = json.last_generated_date
-      ? deserializeDate(json.last_generated_date)
-      : null;
-    template.startDate = deserializeDate(json.start_date);
-    template.endDate = json.end_date ? deserializeDate(json.end_date) : null;
-
-    template.account = ledger.getAccountByIdFast(json.account_id) || null;
-    template.amount = json.amount || 0;
-    template.budget = ledger.getBudgetByIdFast(json.budget_id) || null;
-    template.payee = ledger.getPayeeByIdFast(json.payee_id) || null;
-    template.note = json.note || "";
-
-    return template;
-  }
-
-  toJSON() {
-    return {
-      id: this.id,
-      rrule_string: this.rruleString,
-      last_generated_date: this.lastGeneratedDate ? serializeDate(this.lastGeneratedDate) : null,
-      start_date: serializeDate(this.startDate),
-      end_date: this.endDate ? serializeDate(this.endDate) : null,
-      account_id: this.account?.id || null,
-      amount: this.amount,
-      budget_id: this.budget?.id || null,
-      payee_id: this.payee?.id || null,
-      note: this.note,
-    };
+    if (!this.rule) return null;
+    const next = firstAfter(this.rule, dayBefore(this.ledger.today));
+    return next ? dateOf(next) : null;
   }
 }

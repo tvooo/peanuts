@@ -34,7 +34,7 @@ npm workspaces; root scripts run the web app.
 
 Models in `apps/web/src/models/` extend `Model` base class with MobX decorators (`@observable`, `@action`, `@computed`).
 
-**Ledger** (`apps/web/src/models/Ledger.ts`) is the root container. Access via `useLedger()` hook. Components must use `observer()` from `mobx-react-lite`.
+**Ledger** (`apps/web/src/models/Ledger.ts`) is the root container: a view over a ledger's cells (`docs/sync.md` §9). Write through it (`add`, `change`, `remove`, `act` for one action), never by assigning to a live model. Access via `useLedger()` hook. Components must use `observer()` from `mobx-react-lite`.
 
 **Key Models:**
 - **Account**: `type` ("budget" | "tracking"), `archived` flag. Tracking accounts excluded from budget calculations.
@@ -44,7 +44,7 @@ Models in `apps/web/src/models/` extend `Model` base class with MobX decorators 
 
 ### File System
 
-Uses File System Access API. File handle managed in `App.tsx`, provided via `LedgerContext`. Serialization via `Ledger.fromJSON()` / `toJSON()`.
+Uses File System Access API. File handle managed in `App.tsx`, provided via `LedgerContext`. A file is imported into an in-memory `@peanuts/sync` client (`models/session.ts`, `models/ledgerFile.ts`), shown by `Ledger`, and saved with `exportLedgerFile`.
 
 ### Routes (`apps/web/src/App.tsx`)
 

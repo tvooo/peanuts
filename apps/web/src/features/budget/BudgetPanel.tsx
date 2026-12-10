@@ -1,6 +1,5 @@
 import { format } from "date-fns";
 import { Star, Target, Trash2, X } from "lucide-react";
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
 import { notify } from "@/app/toast";
@@ -54,19 +53,16 @@ export const BudgetPanel = observer(function BudgetPanel({
     const targetAmount = goalAmount ?? 0;
     if (targetAmount <= 0) return;
 
-    runInAction(() => {
+    ledger.act(() => {
       if (goal) {
-        // Update existing goal
         goal.setType(goalType);
         goal.setTargetAmount(targetAmount);
       } else {
-        // Create new goal
         const newGoal = new Goal({ id: null, ledger });
         newGoal.type = goalType;
         newGoal.targetAmount = targetAmount;
         newGoal.budget = budget;
-        ledger.goals.push(newGoal);
-        ledger.incrementVersion();
+        ledger.add(newGoal);
       }
     });
     setIsEditingGoal(false);

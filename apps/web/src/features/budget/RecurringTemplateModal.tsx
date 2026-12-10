@@ -1,9 +1,7 @@
-import { startOfDay } from "date-fns";
+import { getDaysInMonth } from "date-fns";
 import { Plus } from "lucide-react";
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { RRule } from "rrule";
+import { useEffect, useState } from "react";
 import { AmountInput } from "@/components/AmountInput";
 import { Combobox } from "@/components/Combobox";
 import { DatePicker } from "@/components/DatePicker";
@@ -22,10 +20,11 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { Account } from "@/models/Account";
 import type { Budget } from "@/models/Budget";
+import { dateOf, sameValue, toPlainDate } from "@/models/fields";
 import type { Payee } from "@/models/Payee";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
+import { dayBefore, firstAfter, type Rule, rruleOf, toRRule } from "@/models/repeats";
 import { formatDate } from "@/utils/formatting";
-import { processRecurringTemplates } from "@/utils/recurringTransactions";
 import { useLedger } from "@/utils/useLedger";
 import { budgetOption, budgetOptions, payeeOption } from "./entryOptions";
 import { addBudget, addPayee, isNewBudget, isNewPayee, newBudget, newPayee } from "./newEntries";
@@ -54,15 +53,49 @@ const MONTHS = [
   "December",
 ];
 
+/** Monday = 1, as rules count them */
 const WEEKDAYS = [
-  { label: "Sun", value: RRule.SU },
-  { label: "Mon", value: RRule.MO },
-  { label: "Tue", value: RRule.TU },
-  { label: "Wed", value: RRule.WE },
-  { label: "Thu", value: RRule.TH },
-  { label: "Fri", value: RRule.FR },
-  { label: "Sat", value: RRule.SA },
+  { label: "Sun", value: 7 },
+  { label: "Mon", value: 1 },
+  { label: "Tue", value: 2 },
+  { label: "Wed", value: 3 },
+  { label: "Thu", value: 4 },
+  { label: "Fri", value: 5 },
+  { label: "Sat", value: 6 },
 ];
+
+interface Schedule {
+  frequency: FrequencyType;
+  dayOfWeek: number;
+  dayOfMonth: number;
+  isLastDay: boolean;
+  /** 1–12, for yearly */
+  month: number;
+  end: string | null;
+}
+
+/** The rule for a schedule from `start` on; a yearly one starts on its first date from there */
+function ruleFor(schedule: Schedule, start: string): Rule {
+  const { frequency, dayOfWeek, dayOfMonth, isLastDay, month, end } = schedule;
+  const day = isLastDay ? 31 : dayOfMonth;
+  if (frequency === "weekly" || frequency === "biweekly")
+    return {
+      every: frequency === "biweekly" ? 2 : 1,
+      unit: "week",
+      weekdays: [dayOfWeek],
+      day: null,
+      start,
+      end,
+    };
+  if (frequency === "monthly") return { every: 1, unit: "month", weekdays: null, day, start, end };
+  const on = (year: number) => {
+    const first = new Date(year, month - 1, 1);
+    return toPlainDate(new Date(year, month - 1, Math.min(day, getDaysInMonth(first))));
+  };
+  const year = Number(start.slice(0, 4));
+  const first = on(year) >= start ? on(year) : on(year + 1);
+  return { every: 1, unit: "year", weekdays: null, day, start: first, end };
+}
 
 interface RecurringTemplateModalProps {
   /** Controlled: the template being edited, null when closed. Uncontrolled (omitted): renders a "New template" button */
@@ -91,7 +124,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
 
   // Schedule state
   const [frequency, setFrequency] = useState<FrequencyType>("monthly");
-  const [dayOfWeek, setDayOfWeek] = useState<number>(RRule.MO.weekday); // For weekly/biweekly
+  const [dayOfWeek, setDayOfWeek] = useState<number>(1); // For weekly/biweekly
   const [dayOfMonth, setDayOfMonth] = useState<number>(1);
   const [isLastDay, setIsLastDay] = useState<boolean>(false);
   const [month, setMonth] = useState<number>(1); // For yearly
@@ -99,117 +132,60 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
   const [hasEndDate, setHasEndDate] = useState<boolean>(false);
   const [endDate, setEndDate] = useState<Date | null>(null);
 
-  // Check if we're editing an existing template (it exists in the ledger)
-  const isEditing = template && ledger?.recurringTemplates.some((t) => t.id === template.id);
+  const isEditing = !!template && !!ledger?.isLive(template);
+  /** A template made from a transaction starts on its date */
+  const fromTransaction = !!template?.source;
 
   // When template changes, populate the form
   useEffect(() => {
-    if (template?.id) {
-      // Editing existing template
-      setAccount(template.account);
-      setPayee(template.payee);
-      setBudget(template.budget);
-      setAmount(template.amount);
-      setNote(template.note || "");
-      setStartDate(template.startDate);
-      setHasEndDate(!!template.endDate);
-      setEndDate(template.endDate);
-
-      // Parse rrule to determine frequency and settings
-      const rule = template.rrule;
-      const freq = rule.options.freq;
-      const interval = rule.options.interval || 1;
-
-      if (freq === RRule.WEEKLY) {
-        setFrequency(interval === 2 ? "biweekly" : "weekly");
-        if (rule.options.byweekday && rule.options.byweekday.length > 0) {
-          // Handle both Weekday objects and plain numbers
-          const weekdayValue = rule.options.byweekday[0];
-          // const weekdayNum =
-          //   typeof weekdayValue === "number"
-          //     ? weekdayValue
-          //     : (weekdayValue?.weekday ?? RRule.MO.weekday);
-          // setDayOfWeek(weekdayNum);
-          setDayOfWeek(weekdayValue);
-        }
-      } else if (freq === RRule.MONTHLY) {
-        setFrequency("monthly");
-        if (rule.options.bymonthday && rule.options.bymonthday.length > 0) {
-          const day = rule.options.bymonthday[0];
-          if (day === -1) {
-            setIsLastDay(true);
-          } else {
-            setDayOfMonth(day);
-            setIsLastDay(false);
-          }
-        }
-      } else if (freq === RRule.YEARLY) {
-        setFrequency("yearly");
-        if (rule.options.bymonth && rule.options.bymonth.length > 0) {
-          setMonth(rule.options.bymonth[0]);
-        }
-        if (rule.options.bymonthday && rule.options.bymonthday.length > 0) {
-          const day = rule.options.bymonthday[0];
-          if (day === -1) {
-            setIsLastDay(true);
-          } else {
-            setDayOfMonth(day);
-            setIsLastDay(false);
-          }
-        }
-      }
-    }
+    if (!template) return;
+    setAccount(template.account);
+    setPayee(template.payee);
+    setBudget(template.budget);
+    setAmount(template.amount);
+    setNote(template.note || "");
+    const rule = template.rule;
+    if (!rule) return;
+    const start = dateOf(rule.start);
+    setStartDate(start);
+    setHasEndDate(!!rule.end);
+    setEndDate(rule.end ? dateOf(rule.end) : null);
+    const day = rule.day ?? start.getDate();
+    setDayOfMonth(day);
+    setIsLastDay(day === 31);
+    setMonth(start.getMonth() + 1);
+    if (rule.unit === "week") {
+      setFrequency(rule.every === 2 ? "biweekly" : "weekly");
+      setDayOfWeek(rule.weekdays?.[0] ?? 1);
+    } else setFrequency(rule.unit === "year" ? "yearly" : "monthly");
   }, [template]);
 
-  // Group budgets by category
+  const schedule: Schedule = {
+    frequency,
+    dayOfWeek,
+    dayOfMonth,
+    isLastDay,
+    month,
+    end: hasEndDate && endDate ? toPlainDate(endDate) : null,
+  };
 
-  // Generate RRULE string based on current settings
-  const generateRRuleString = useCallback((): string => {
-    const weekdayStr = WEEKDAYS.find((w) => w.value.weekday === dayOfWeek)?.value.toString();
+  /** The rule to save: a changed rule starts today or later */
+  const rule = (() => {
+    const picked = toPlainDate(startDate);
+    const same = ruleFor(schedule, picked);
+    if (!isEditing || sameValue(same, template?.rule ?? null)) return same;
+    const today = ledger?.today ?? picked;
+    return ruleFor(schedule, picked > today ? picked : today);
+  })();
 
-    if (frequency === "weekly") {
-      return `FREQ=WEEKLY;BYDAY=${weekdayStr}`;
-    } else if (frequency === "biweekly") {
-      return `FREQ=WEEKLY;INTERVAL=2;BYDAY=${weekdayStr}`;
-    } else if (frequency === "monthly") {
-      if (isLastDay) {
-        return "FREQ=MONTHLY;BYMONTHDAY=-1";
-      } else {
-        return `FREQ=MONTHLY;BYMONTHDAY=${dayOfMonth}`;
-      }
-    } else {
-      // Yearly
-      if (isLastDay) {
-        return `FREQ=YEARLY;BYMONTH=${month};BYMONTHDAY=-1`;
-      } else {
-        return `FREQ=YEARLY;BYMONTH=${month};BYMONTHDAY=${dayOfMonth}`;
-      }
-    }
-  }, [dayOfWeek, dayOfMonth, frequency, isLastDay, month]);
-
-  // Calculate preview information
-  const previewInfo = useMemo(() => {
-    try {
-      const rruleString = generateRRuleString();
-      const rule = RRule.fromString(rruleString);
-      // Set dtstart to properly handle biweekly intervals - normalize to start of day
-      const normalizedStart = startOfDay(startDate);
-      rule.options.dtstart = normalizedStart;
-      const nextOccurrence = rule.after(normalizedStart, false);
-
-      return {
-        text: rule.toText(),
-        nextDate: nextOccurrence,
-        isValid: true,
-      };
-    } catch (_e) {
-      return {
-        text: "Invalid schedule",
-        nextDate: null,
-        isValid: false,
-      };
-    }
-  }, [startDate, generateRRuleString]);
+  const previewInfo = (() => {
+    const next = firstAfter(rule, dayBefore(ledger?.today ?? rule.start));
+    return {
+      text: rruleOf(toRRule(rule), rule.start).toText(),
+      nextDate: next ? dateOf(next) : null,
+      isValid: true,
+    };
+  })();
 
   const resetForm = () => {
     setTemplate(null);
@@ -219,7 +195,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
     setAmount(0);
     setNote("");
     setFrequency("monthly");
-    setDayOfWeek(RRule.MO.weekday);
+    setDayOfWeek(1);
     setDayOfMonth(1);
     setIsLastDay(false);
     setMonth(1);
@@ -229,50 +205,42 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
   };
 
   const handleCreate = () => {
-    if (!ledger || !account) return;
-
-    runInAction(() => {
-      const newTemplate = new RecurringTemplate({ ledger, id: null });
-      newTemplate.rruleString = generateRRuleString();
-      newTemplate.account = account;
-      newTemplate.payee = addPayee(ledger, payee);
-      newTemplate.budget = addBudget(ledger, budget);
-      newTemplate.amount = amount;
-      newTemplate.note = note;
-      newTemplate.startDate = startOfDay(startDate);
-      newTemplate.endDate = hasEndDate && endDate ? startOfDay(endDate) : null;
-      // Fresh template: lastGeneratedDate stays null so generation starts from
-      // startDate.
-
-      ledger.recurringTemplates.push(newTemplate);
-      ledger.incrementVersion();
-
-      // Immediately process the new template to create the first transaction
-      processRecurringTemplates(ledger);
-
-      resetForm();
+    if (!ledger || !account || !template) return;
+    ledger.act(() => {
+      const values = {
+        account,
+        payee: addPayee(ledger, payee),
+        budget: addBudget(ledger, budget),
+        amount,
+        note,
+      };
+      if (template.source) {
+        const { start: _, ...withoutStart } = rule;
+        ledger.convertToTemplate(template.source, withoutStart, values);
+        return;
+      }
+      Object.assign(template, values, { rule });
+      ledger.add(template);
     });
+    void ledger.generate();
+    resetForm();
   };
 
   const handleUpdate = () => {
-    if (!ledger || !account || !template?.id) return;
-
-    runInAction(() => {
-      template.rruleString = generateRRuleString();
-      template.account = account;
-      template.payee = addPayee(ledger, payee);
-      template.budget = addBudget(ledger, budget);
-      template.amount = amount;
-      template.note = note;
-      template.startDate = startOfDay(startDate);
-      template.endDate = hasEndDate && endDate ? startOfDay(endDate) : null;
-      ledger.incrementVersion();
-
-      // Process templates to update scheduled transactions
-      processRecurringTemplates(ledger);
-
-      resetForm();
+    if (!ledger || !account || !template) return;
+    ledger.act(() => {
+      const values = {
+        rule,
+        account,
+        payee: addPayee(ledger, payee),
+        budget: addBudget(ledger, budget),
+        amount,
+        note,
+      };
+      ledger.change(template, (t) => Object.assign(t, values));
     });
+    void ledger.generate();
+    resetForm();
   };
 
   // Render weekday selector
@@ -280,11 +248,11 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
     <div className="flex gap-1.5">
       {WEEKDAYS.map((weekday) => (
         <Button
-          key={weekday.value.weekday}
+          key={weekday.value}
           type="button"
           className="flex-1 px-0"
-          pressed={dayOfWeek === weekday.value.weekday}
-          onClick={() => setDayOfWeek(weekday.value.weekday)}
+          pressed={dayOfWeek === weekday.value}
+          onClick={() => setDayOfWeek(weekday.value)}
         >
           {weekday.label}
         </Button>
@@ -423,6 +391,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                 <Field label="Month">
                   <NativeSelect
                     value={month}
+                    disabled={fromTransaction}
                     onChange={(e) => setMonth(parseInt(e.target.value, 10))}
                   >
                     {MONTHS.map((m, idx) => (
@@ -448,7 +417,13 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
 
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Starts" group>
-                  <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
+                  {fromTransaction ? (
+                    <span className="flex h-9 items-center text-sm tabular-nums">
+                      {formatDate(startDate)}
+                    </span>
+                  ) : (
+                    <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
+                  )}
                 </Field>
                 <Field label="Ends" group>
                   <div className="flex h-9 items-center gap-2">
@@ -493,13 +468,7 @@ export const RecurringTemplateModal = observer(function RecurringTemplateModal({
                 className="mr-auto"
                 onClick={() => {
                   if (!ledger || !template) return;
-                  runInAction(() => {
-                    const index = ledger.recurringTemplates.indexOf(template);
-                    if (index !== -1) {
-                      ledger.recurringTemplates.splice(index, 1);
-                      ledger.incrementVersion();
-                    }
-                  });
+                  ledger.deleteTemplate(template);
                   resetForm();
                 }}
               >

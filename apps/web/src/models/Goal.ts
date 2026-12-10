@@ -1,13 +1,21 @@
-import { action, computed, observable } from "mobx";
-import { deserializeDate, serializeDate } from "@/utils/dateSerialize";
+import { computed, observable } from "mobx";
 import type { Amount } from "@/utils/types";
 import type { Budget } from "./Budget";
-import type { Ledger } from "./Ledger";
+import { type Fields, flag, integer, link, oneOf, type Read } from "./fields";
 import { Model } from "./Model";
 
 export type GoalType = "monthly_assignment" | "available";
 
+const TYPES = ["available", "monthly_assignment"] as const;
+
 export class Goal extends Model {
+  static readonly defaults: Fields = {
+    envelope: null,
+    type: "available",
+    target: 0,
+    archived: false,
+  };
+
   @observable
   accessor type: GoalType = "available";
 
@@ -20,35 +28,40 @@ export class Goal extends Model {
   @observable
   accessor isArchived: boolean = false;
 
-  @observable
-  accessor createdAt: Date = new Date();
+  private envelopeId: string | null = null;
 
-  static fromJSON(json: any, ledger: Ledger): Goal {
-    const goal = new Goal({ id: json.id, ledger });
-    goal.type = json.type;
-    goal.targetAmount = json.target_amount;
-    goal.budget = ledger.getBudgetByIdFast(json.budget_id) || null;
-    goal.isArchived = json.is_archived ?? false;
-    goal.createdAt = json.created_at ? deserializeDate(json.created_at) : new Date();
-    return goal;
+  get prefix() {
+    return "o";
   }
 
-  toJSON() {
+  get defaults() {
+    return Goal.defaults;
+  }
+
+  get createdAt(): Date {
+    return new Date(this.created ?? 0);
+  }
+
+  toFields(): Fields {
     return {
-      id: this.id,
+      envelope: this.budget?.id ?? null,
       type: this.type,
-      target_amount: this.targetAmount,
-      budget_id: this.budget?.id || null,
-      is_archived: this.isArchived,
-      created_at: serializeDate(this.createdAt),
+      target: this.targetAmount,
+      archived: this.isArchived,
     };
   }
 
-  /**
-   * Compute progress based on goal type for a specific month.
-   * - For "available": tracks the budget's available balance towards the target
-   * - For "monthly_assignment": tracks the given month's assignment towards the target
-   */
+  load(read: Read) {
+    this.envelopeId = link(read("envelope"), "b");
+    this.type = oneOf(read("type"), TYPES, "available");
+    this.targetAmount = integer(read("target"));
+    this.isArchived = flag(read("archived"));
+  }
+
+  resolve() {
+    this.budget = this.ledger.getBudgetByID(this.envelopeId);
+  }
+
   progressForMonth(month: Date): {
     current: Amount;
     target: Amount;
@@ -57,55 +70,46 @@ export class Goal extends Model {
   } {
     const target = this.targetAmount;
     let current = 0;
-
     if (this.budget) {
       if (this.type === "available") {
-        // For available goals, get the budget's available balance for the given month
         current = this.ledger.budgetAvailableForMonth(this.budget, month);
       } else if (this.type === "monthly_assignment") {
         current = this.ledger.budgetAssignedForMonth(this.budget, month);
       }
     }
-
     // Don't let current go negative for percentage calculation
     const effectiveCurrent = Math.max(0, current);
     const percentage = target > 0 ? Math.min(100, (effectiveCurrent / target) * 100) : 0;
     const isComplete = current >= target;
-
     return { current, target, percentage, isComplete };
   }
 
-  /**
-   * Compute progress based on goal type for the current month.
-   * - For "available": tracks the budget's available balance towards the target
-   * - For "monthly_assignment": tracks the current month's assignment towards the target
-   */
   @computed
   get progress(): { current: Amount; target: Amount; percentage: number; isComplete: boolean } {
     return this.progressForMonth(new Date());
   }
 
-  @action
   setType(type: GoalType) {
-    this.type = type;
-    this.notifyChange();
+    this.change((g) => {
+      g.type = type;
+    });
   }
 
-  @action
   setTargetAmount(amount: Amount) {
-    this.targetAmount = amount;
-    this.notifyChange();
+    this.change((g) => {
+      g.targetAmount = amount;
+    });
   }
 
-  @action
   setBudget(budget: Budget | null) {
-    this.budget = budget;
-    this.notifyChange();
+    this.change((g) => {
+      g.budget = budget;
+    });
   }
 
-  @action
   setIsArchived(archived: boolean) {
-    this.isArchived = archived;
-    this.notifyChange();
+    this.change((g) => {
+      g.isArchived = archived;
+    });
   }
 }

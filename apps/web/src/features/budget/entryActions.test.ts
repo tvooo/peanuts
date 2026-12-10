@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { Account } from "@/models/Account";
-import { Budget } from "@/models/Budget";
-import { Ledger } from "@/models/Ledger";
 import { Payee } from "@/models/Payee";
-import { Transaction, TransactionPosting } from "@/models/Transaction";
+import { TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
+import { addAccount, addEnvelope, addPayee, addTransaction, testLedger } from "@/models/testLedger";
 import {
   deleteEntries,
   setCleared,
@@ -13,42 +11,39 @@ import {
   transferToTransaction,
 } from "./entryActions";
 
-function setup() {
-  const ledger = new Ledger();
-  const account = new Account({ ledger, id: null });
-  const other = new Account({ ledger, id: null });
-  ledger.accounts.push(account, other);
-  const posting = new TransactionPosting({ ledger, id: null });
-  const transaction = new Transaction({ ledger, id: null });
-  transaction.account = account;
-  transaction.postings.push(posting);
-  ledger.transactionPostings.push(posting);
-  ledger.transactions.push(transaction);
+const DATE = new Date(2026, 11, 1);
+
+async function setup() {
+  const { ledger } = await testLedger();
+  const account = addAccount(ledger, "Checking");
+  const other = addAccount(ledger, "Savings");
+  const transaction = addTransaction(ledger, account, { date: DATE, amount: 0 });
   const transfer = new Transfer({ ledger, id: null });
+  transfer.date = DATE;
   transfer.fromAccount = other;
   transfer.toAccount = account;
-  ledger.transfers.push(transfer);
-  return { ledger, account, transaction, transfer, posting };
+  ledger.add(transfer);
+  return { ledger, account, other, transaction, transfer };
 }
 
 describe("deleteEntries", () => {
-  it("restores what it deleted", () => {
-    const { ledger, transaction, transfer, posting } = setup();
+  it("restores what it deleted", async () => {
+    const { ledger, transaction, transfer } = await setup();
     const undo = deleteEntries(ledger, [transaction, transfer]);
     expect(ledger.transactions).toHaveLength(0);
     expect(ledger.transfers).toHaveLength(0);
-    expect(ledger.transactionPostings).toHaveLength(0);
     undo();
     expect(ledger.transactions).toEqual([transaction]);
     expect(ledger.transfers).toEqual([transfer]);
-    expect(ledger.transactionPostings).toEqual([posting]);
   });
 });
 
 describe("setCleared", () => {
-  it("clears this account's side of a transfer and restores each status", () => {
-    const { ledger, account, transaction, transfer } = setup();
-    transaction.status = "cleared";
+  it("clears this account's side of a transfer and restores each status", async () => {
+    const { ledger, account, transaction, transfer } = await setup();
+    transaction.change((t) => {
+      t.status = "cleared";
+    });
     const undo = setCleared(ledger, account, [transaction, transfer], true);
     expect(statusInAccount(transfer, account)).toBe("cleared");
     expect(transfer.fromStatus).toBe("open");
@@ -59,15 +54,17 @@ describe("setCleared", () => {
 });
 
 describe("conversions", () => {
-  it("turns a split outflow into one transfer, and undoes it", () => {
-    const { ledger, account, transaction, posting } = setup();
-    const other = ledger.accounts[1]!;
-    const second = new TransactionPosting({ ledger, id: null });
-    posting.amount = -300;
-    second.amount = -200;
-    transaction.postings.push(second);
-    transaction.status = "cleared";
-    ledger.transfers.length = 0;
+  it("turns a split outflow into one transfer, and undoes it", async () => {
+    const { ledger, account, other, transaction, transfer: existing } = await setup();
+    ledger.remove(existing);
+    transaction.change((t) => {
+      const first = new TransactionPosting({ ledger });
+      const second = new TransactionPosting({ ledger });
+      first.amount = -300;
+      second.amount = -200;
+      t.postings = [first, second];
+      t.status = "cleared";
+    });
 
     const { transfer, undo } = transactionToTransfer(ledger, account, transaction, other);
     expect(ledger.transactions).toHaveLength(0);
@@ -82,35 +79,55 @@ describe("conversions", () => {
     undo();
     expect(ledger.transfers).toHaveLength(0);
     expect(ledger.transactions).toEqual([transaction]);
+
+    // Converting again brings back the same transfer
+    expect(transactionToTransfer(ledger, account, transaction, other).transfer.id).toBe(
+      transfer.id
+    );
   });
 
-  it("turns an incoming transfer into a positive transaction", () => {
-    const { ledger, account, transfer } = setup();
-    transfer.amount = 1000;
+  it("turns an incoming transfer into a positive transaction", async () => {
+    const { ledger, account, transfer } = await setup();
+    transfer.change((t) => {
+      t.amount = 1000;
+    });
     const transaction = transferToTransaction(ledger, account, transfer);
     expect(ledger.transfers).toHaveLength(0);
+    expect(ledger.transactions).toContain(transaction);
     expect(transaction.account).toBe(account);
     expect(transaction.amount).toBe(1000);
   });
 
-  it("gives a transaction in a tracking account no category", () => {
-    const { ledger, account, transfer } = setup();
-    account.type = "tracking";
-    transfer.budget = new Budget({ ledger, id: null });
-    const payee = new Payee({ ledger, id: null });
-    ledger.payeeBudgetMap.set(payee.id, new Budget({ ledger, id: null }));
-    const transaction = transferToTransaction(ledger, account, transfer, payee);
+  it("gives a transaction in a tracking account no category", async () => {
+    const { ledger, transfer } = await setup();
+    const tracking = addAccount(ledger, "Depot", "tracking");
+    const groceries = addEnvelope(ledger, "Groceries");
+    const payee = addPayee(ledger, "Bakery");
+    addTransaction(ledger, tracking, { date: DATE, amount: -1, payee, budget: groceries });
+    transfer.change((t) => {
+      t.toAccount = tracking;
+      t.budget = groceries;
+    });
+    const transaction = transferToTransaction(ledger, tracking, transfer, payee);
     expect(transaction.postings[0]!.budget).toBeNull();
   });
 
-  it("gives a converted transfer the chosen payee and its last category", () => {
-    const { ledger, account, transfer } = setup();
-    const payee = new Payee({ ledger, id: null });
-    const budget = new Budget({ ledger, id: null });
-    ledger.payees.push(payee);
-    ledger.payeeBudgetMap.set(payee.id, budget);
+  it("gives a converted transfer the chosen payee and its last category", async () => {
+    const { ledger, account, transfer } = await setup();
+    const payee = addPayee(ledger, "Bakery");
+    const budget = addEnvelope(ledger, "Groceries");
+    addTransaction(ledger, account, { date: DATE, amount: -100, payee, budget });
     const transaction = transferToTransaction(ledger, account, transfer, payee);
     expect(transaction.payee).toBe(payee);
     expect(transaction.postings[0]!.budget).toBe(budget);
+  });
+
+  it("adds a new payee with the transaction", async () => {
+    const { ledger, account, transfer } = await setup();
+    const payee = new Payee({ ledger, id: null });
+    payee.name = "Bakery";
+    const transaction = transferToTransaction(ledger, account, transfer, payee);
+    expect(ledger.payees).toContain(payee);
+    expect(transaction.payee).toBe(payee);
   });
 });

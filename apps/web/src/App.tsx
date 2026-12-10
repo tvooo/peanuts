@@ -1,3 +1,4 @@
+import { MemoryStorage } from "@peanuts/sync";
 import { get, set } from "idb-keyval";
 import { reaction } from "mobx";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,9 +7,10 @@ import { CommandHost } from "@/app/CommandHost";
 import { CommandRegistry } from "@/app/commands";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useRecurringTransactions } from "@/hooks/useRecurringTransactions";
+import { toPlainDate } from "@/models/fields";
 import { Ledger } from "@/models/Ledger";
-import { processRecurringTemplates } from "@/utils/recurringTransactions";
+import { exportLedgerFile } from "@/models/ledgerFile";
+import { importLedger, openSession } from "@/models/session";
 import { LedgerContext } from "@/utils/useLedger";
 import { AccountPage } from "./pages/AccountPage";
 import BudgetPage from "./pages/BudgetPage";
@@ -26,9 +28,6 @@ export interface RecentFile {
 
 // Component that uses the ledger context - must be inside the provider
 function AppContent() {
-  // Process recurring transactions (midnight check + on load)
-  useRecurringTransactions();
-
   return (
     <TooltipProvider>
       <HashRouter>
@@ -56,40 +55,29 @@ export default function App() {
   const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const changeCountRef = useRef(0);
-  const autoSaveIntervalRef = useRef<number | null>(null);
 
-  // Save function that writes to file and marks ledger as clean
+  // Saving stands in for a sync attempt: it generates what's due first (docs/sync.md §9.5)
   const saveLedger = useCallback(async () => {
     if (!ledger || !fileHandle) return;
+    await ledger.generate();
     const writableStream = await fileHandle.createWritable();
-    await writableStream.write(JSON.stringify(ledger.toJSON(), null, 2));
+    await writableStream.write(JSON.stringify(exportLedgerFile(ledger), null, 2));
     await writableStream.close();
     ledger.markClean();
     changeCountRef.current = 0;
-    console.log("Ledger saved");
   }, [ledger, fileHandle]);
 
-  // Set up change detection and auto-save when ledger loads
+  // Auto-save
   useEffect(() => {
     if (!ledger || !fileHandle) return;
 
-    // Mark clean after initial load
-    ledger.markClean();
-
-    // Set up MobX reaction for change detection using version counter
-    // This is O(1) instead of O(n) JSON serialization
     let debounceTimeout: number | null = null;
     const dispose = reaction(
       () => ledger._version,
       () => {
-        // Clear previous debounce
         if (debounceTimeout) clearTimeout(debounceTimeout);
-
         debounceTimeout = window.setTimeout(() => {
           debounceTimeout = null;
-          if (!ledger.isDirty) {
-            ledger.markDirty();
-          }
           changeCountRef.current++;
 
           // Auto-save after 5 changes
@@ -106,52 +94,55 @@ export default function App() {
     };
     window.addEventListener("beforeunload", onBeforeUnload);
 
-    // Set up 60-second interval for auto-save
-    autoSaveIntervalRef.current = window.setInterval(() => {
-      if (ledger.isDirty) {
-        saveLedger();
+    // Every minute: a new day generates what became due, and changes get saved
+    const interval = window.setInterval(() => {
+      const today = toPlainDate(new Date());
+      if (today !== ledger.today) {
+        ledger.setToday(today);
+        ledger.generate();
       }
+      if (ledger.isDirty) saveLedger();
     }, 60000);
-
-    // Materialize recurring transactions. This runs AFTER the reaction above is
-    // established (and after markClean) so that any transactions it generates
-    // bump the version, mark the ledger dirty, and get persisted by auto-save.
-    processRecurringTemplates(ledger);
 
     return () => {
       dispose();
       window.removeEventListener("beforeunload", onBeforeUnload);
       if (debounceTimeout) clearTimeout(debounceTimeout);
-      if (autoSaveIntervalRef.current) clearInterval(autoSaveIntervalRef.current);
+      clearInterval(interval);
     };
   }, [ledger, fileHandle, saveLedger]);
 
+  // A file opens as a ledger kept in memory; saving exports it
   useEffect(() => {
-    async function doit() {
-      if (!fileHandle) {
-        return;
-      }
-
+    if (!fileHandle) return;
+    let cancelled = false;
+    let opened: Ledger | null = null;
+    async function open(fileHandle: FileSystemFileHandle) {
       const file = await fileHandle.getFile();
-
-      if (file.name.endsWith("json") || file.name.endsWith("pbj")) {
-        console.log("JSON file detected");
-        const l = await Ledger.fromJSON(await file.text());
-        // l.name = "Tim's budget";
-        l.fileName = fileHandle.name;
-        setLedger(l);
-
-        // Update recent files with ledger name
-        const recentFiles: RecentFile[] = (await get(`peanuts:recentFileHandles`)) || [];
-        const updated = recentFiles.map((rf) =>
-          rf.fileHandle.name === fileHandle.name ? { ...rf, ledgerName: l.name } : rf
-        );
-        await set(`peanuts:recentFileHandles`, updated);
-
+      if (!file.name.endsWith("json") && !file.name.endsWith("pbj")) return;
+      const session = await openSession(new MemoryStorage());
+      const space = await importLedger(session, JSON.parse(await file.text()));
+      const l = new Ledger(session.client, space, { me: session.me.fingerprint });
+      await session.client.generate();
+      if (cancelled) {
+        l.dispose();
         return;
       }
+      opened = l;
+      setLedger(l);
+
+      // Update recent files with ledger name
+      const recentFiles: RecentFile[] = (await get(`peanuts:recentFileHandles`)) || [];
+      const updated = recentFiles.map((rf) =>
+        rf.fileHandle.name === fileHandle.name ? { ...rf, ledgerName: l.name } : rf
+      );
+      await set(`peanuts:recentFileHandles`, updated);
     }
-    doit();
+    open(fileHandle);
+    return () => {
+      cancelled = true;
+      opened?.dispose();
+    };
   }, [fileHandle]);
 
   return (

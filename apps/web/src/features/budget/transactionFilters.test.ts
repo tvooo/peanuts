@@ -3,23 +3,21 @@ import { applyFilters, setToggle } from "@/lib/filters";
 import { Account } from "@/models/Account";
 import { BalanceAssertion } from "@/models/BalanceAssertion";
 import { Budget } from "@/models/Budget";
-import { Ledger } from "@/models/Ledger";
 import { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
+import { testLedger } from "@/models/testLedger";
 import { transactionFilters } from "./transactionFilters";
 
-function setup() {
-  const ledger = new Ledger();
+async function setup() {
+  const { ledger } = await testLedger();
   const checking = new Account({ ledger, id: null });
   checking.name = "Checking";
   const savings = new Account({ ledger, id: null });
   savings.name = "Savings";
-  ledger.accounts.push(checking, savings);
 
   const payee = new Payee({ ledger, id: null });
   payee.name = "Bakery";
-  ledger.payees.push(payee);
 
   const posting = new TransactionPosting({ ledger, id: null });
   posting.amount = -450;
@@ -47,8 +45,8 @@ function setup() {
 }
 
 describe("transactionFilters", () => {
-  it("searches payee, notes, account names and formatted amounts", () => {
-    const { checking, cleared, open, transfer, assertion } = setup();
+  it("searches payee, notes, account names and formatted amounts", async () => {
+    const { checking, cleared, open, transfer, assertion } = await setup();
     const spec = transactionFilters(checking);
     const rows = [cleared, open, transfer, assertion];
     const search = (query: string) =>
@@ -60,8 +58,8 @@ describe("transactionFilters", () => {
     expect(search("4,50")).toEqual([cleared, assertion]);
   });
 
-  it("filters uncleared rows from the perspective of the current account", () => {
-    const { checking, savings, cleared, open, transfer, assertion } = setup();
+  it("filters uncleared rows from the perspective of the current account", async () => {
+    const { checking, savings, cleared, open, transfer, assertion } = await setup();
     const uncleared = setToggle({ query: "", enabledToggles: new Set() }, "uncleared", true);
     const rows = [cleared, open, transfer, assertion];
 
@@ -73,8 +71,8 @@ describe("transactionFilters", () => {
     ]);
   });
 
-  it("filters incomplete transactions and inflows/outflows", () => {
-    const { checking, savings, cleared, open, transfer, assertion } = setup();
+  it("filters incomplete transactions and inflows/outflows", async () => {
+    const { checking, savings, cleared, open, transfer, assertion } = await setup();
     const budget = new Budget({ ledger: checking.ledger!, id: null });
     cleared.postings[0]!.budget = budget;
     const rows = [cleared, open, transfer, assertion];

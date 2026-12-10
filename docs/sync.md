@@ -213,7 +213,7 @@ Each person has one X25519 keypair.
 | `publicKey` | public key |
 | `recovery` | `seal(recoveryKey, "peanuts/identity|<space>|<publicKey>", private key)` |
 
-- A device creates an identity on first launch, so local ledgers work unpaired.
+- A device creates an identity on first launch and keeps it, the private key under the device key, so local ledgers work unpaired.
 - On first sync, if the personal space has no `identity`, the device writes its own and syncs again. Once the server holds it, the device shows the recovery key and asks until the user confirms they stored it; it keeps the recovery key until then. If the personal space has another identity, the device enrolls (§8.5) and wraps its local ledgers' keys for that identity.
 
 ### 8.3 Ledger keys
@@ -300,7 +300,7 @@ Optional per device, not synced: the device key is replaced by one derived from 
 
 - Every ledger record has `created` (ms) and `deleted` (bool, default `false`). Creating a record writes `created` and its non-default cells. A record without `created` isn't shown. A record is **live** if it has `created` and isn't deleted.
 - Dates are plain (`2026-12-09`); months are `2026-12`. Amounts are integer cents.
-- Links are record IDs in the same space. A link reads as null if its record isn't live: a transaction shows as uncategorized or without payee, an envelope as ungrouped, and a move's side counts as Ready to Assign. A transaction or transfer whose account isn't live is hidden and counts nowhere; clients warn while any exist. Deleting a group leaves its envelopes ungrouped. Clients don't offer to delete accounts, envelopes or payees that live records link to; accounts and envelopes can be archived instead.
+- Links are record IDs in the same space. A link reads as null if its record isn't live: a transaction shows as uncategorized or without payee, an envelope as ungrouped, and a move's side counts as Ready to Assign. A transaction whose `account` isn't live, or a transfer whose `from` or `to` isn't live, is hidden and counts nowhere; clients warn while any exist. Deleting a group leaves its envelopes ungrouped. Clients don't offer to delete accounts, envelopes or payees that live records link to; accounts and envelopes can be archived instead.
 - **Sorting by order:** by `order`, null last; then record ID.
 
 | `ledger` field | Value | Default |
@@ -372,6 +372,7 @@ A transaction's amount is the sum of its postings. A split is one cell, edited a
 
 - What is assigned to envelope E in month M is the sum of `amount` over live moves to E for M, minus that over live moves from E for M. A move without `month` counts nowhere.
 - `created` is when the move was made; `month` is the month it counts for; `by` is the fingerprint of the person who made it.
+- Typing an envelope's assigned amount for a month changes, by the difference, the move between it and the inflow envelope for that month that the same person made that day without a note, deleting it at zero; without one, it writes a new move.
 
 | Template field | Value | Default |
 |---|---|---|
@@ -422,7 +423,7 @@ As Horizons' repeats, except that an occurrence is a payment: none is skipped, a
 
 **Occurrences** of a template are the transactions in its ledger with that `template` and a non-null `occurrence`. One is **upcoming** while its `date` is after today, and **due** from then on. It is **touched** if any of its cells has a clock other than the minimal one.
 
-**Generating:** every client, after each sync attempt and when the local date changes, for each live template with a rule and a live `account`:
+**Generating:** every client, after each sync attempt, after writing a template and when the local date changes, for each live template with a rule and a live `account`:
 
 - The **horizon** is the rule's first date after today; if there is none, nothing is generated.
 - The **floor** is the greatest `occurrence` of the template's occurrences, live or not, except those hidden by rule 1 below; with none, the day before `start`.
@@ -430,10 +431,10 @@ As Horizons' repeats, except that an occurrence is a payment: none is skipped, a
 
 So there is always one upcoming occurrence, every missed date is generated, edits win over generated cells, and a deleted or edited occurrence is never generated again.
 
-**Showing:** an untouched occurrence is hidden, shown nowhere and counted nowhere, while its template has a rule and:
+**Showing:** an untouched occurrence is hidden, shown nowhere and counted nowhere, while its template is live, has a rule, and:
 
 1. its `occurrence` is on or after the rule's `start` but isn't a date of the rule: it was generated under an older rule; or
-2. it's upcoming, and the template has another upcoming occurrence that is touched or has a smaller (`occurrence`, ID).
+2. it's upcoming, and the template has another live upcoming occurrence, not hidden by rule 1, that is touched or has a smaller (`occurrence`, ID).
 
 Nothing is written, so all devices with the same cells show the same.
 
@@ -478,7 +479,8 @@ If a neighbour's key is null or the two are equal, first write new keys, in show
 | Retry of a pushed cell | No effect |
 | Delete vs. edit | Deleted; undo writes `deleted` false and shows the edit |
 | Moves for one envelope and month on two devices | All count |
-| Assigned amount typed over the same old amount on two devices | Both differences count |
+| Assigned amount typed over the same old amount by two people | Both differences count |
+| Assigned amount typed by one person on two devices the same day | The greater clock wins |
 | Same move changed on two devices | Greater wins |
 | Split edited on two devices | The whole split with the greater clock wins |
 | Split vs. date, payee or status | Both survive |

@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { Account } from "@/models/Account";
-import { Budget } from "@/models/Budget";
-import { Ledger } from "@/models/Ledger";
-import { Payee } from "@/models/Payee";
-import { Transaction, TransactionPosting } from "@/models/Transaction";
+import type { Account } from "@/models/Account";
+import type { Ledger } from "@/models/Ledger";
 import { Transfer } from "@/models/Transfer";
+import { addAccount, addEnvelope, addPayee, addTransaction, testLedger } from "@/models/testLedger";
 import { parseAsnStatement } from "./asnBank";
 import { parseCsv } from "./csv";
 import { parseDkbStatement } from "./dkbBank";
@@ -261,19 +259,9 @@ describe("parseStatementFile", () => {
   });
 });
 
-function makeLedger() {
-  const ledger = new Ledger();
-  const account = new Account({ ledger, id: null });
-  account.name = "Checking";
-  ledger.accounts.push(account);
-  return { ledger, account };
-}
-
-function addAccount(ledger: Ledger, name: string) {
-  const account = new Account({ ledger, id: null });
-  account.name = name;
-  ledger.accounts.push(account);
-  return account;
+async function makeLedger() {
+  const { ledger } = await testLedger();
+  return { ledger, account: addAccount(ledger, "Checking") };
 }
 
 function addTransfer(
@@ -295,36 +283,13 @@ function addTransfer(
   transfer.toAccount = opts.toAccount;
   transfer.fromImportId = opts.fromImportId ?? null;
   transfer.toImportId = opts.toImportId ?? null;
-  ledger.transfers.push(transfer);
-  return transfer;
-}
-
-function addTransaction(
-  ledger: Ledger,
-  account: Account,
-  opts: { date: Date; amount: number; payee?: Payee; budget?: Budget; importId?: string }
-) {
-  const posting = new TransactionPosting({ ledger, id: null });
-  posting.amount = opts.amount;
-  posting.budget = opts.budget ?? null;
-  ledger.transactionPostings.push(posting);
-  const transaction = new Transaction({ ledger, id: null });
-  transaction.account = account;
-  transaction.date = opts.date;
-  transaction.payee = opts.payee ?? null;
-  transaction.importId = opts.importId ?? null;
-  transaction.postings.push(posting);
-  ledger.transactions.push(transaction);
-  return transaction;
+  return ledger.add(transfer);
 }
 
 describe("resolvePayee", () => {
-  it("matches learned import aliases first", () => {
-    const { ledger } = makeLedger();
-    const payee = new Payee({ ledger, id: null });
-    payee.name = "Albert Heijn";
-    payee.importNames = ["ALBERT HEIJN 1234 AMSTERDAM"];
-    ledger.payees.push(payee);
+  it("matches learned import aliases first", async () => {
+    const { ledger } = await makeLedger();
+    const payee = addPayee(ledger, "Albert Heijn", ["ALBERT HEIJN 1234 AMSTERDAM"]);
 
     expect(resolvePayee(ledger, "albert heijn 1234  amsterdam")).toEqual({
       payee,
@@ -332,22 +297,17 @@ describe("resolvePayee", () => {
     });
   });
 
-  it("matches exact names case-insensitively", () => {
-    const { ledger } = makeLedger();
-    const payee = new Payee({ ledger, id: null });
-    payee.name = "Max Mustermann";
-    ledger.payees.push(payee);
+  it("matches exact names case-insensitively", async () => {
+    const { ledger } = await makeLedger();
+    const payee = addPayee(ledger, "Max Mustermann");
 
     expect(resolvePayee(ledger, "MAX  MUSTERMANN")).toEqual({ payee, confidence: "exact" });
   });
 
-  it("fuzzy-matches when the payee name is contained in the raw name", () => {
-    const { ledger } = makeLedger();
-    const rewe = new Payee({ ledger, id: null });
-    rewe.name = "REWE";
-    const ah = new Payee({ ledger, id: null });
-    ah.name = "Albert Heijn";
-    ledger.payees.push(rewe, ah);
+  it("fuzzy-matches when the payee name is contained in the raw name", async () => {
+    const { ledger } = await makeLedger();
+    const rewe = addPayee(ledger, "REWE");
+    addPayee(ledger, "Albert Heijn");
 
     expect(resolvePayee(ledger, "REWE SAGT DANKE 4401")).toEqual({
       payee: rewe,
@@ -358,15 +318,11 @@ describe("resolvePayee", () => {
 });
 
 describe("suggestBudget", () => {
-  it("suggests the most recently used budget for a payee", () => {
-    const { ledger, account } = makeLedger();
-    const payee = new Payee({ ledger, id: null });
-    ledger.payees.push(payee);
-    const budget = new Budget({ ledger, id: null });
-    budget.name = "Groceries";
-    ledger._budgets.push(budget);
+  it("suggests the most recently used budget for a payee", async () => {
+    const { ledger, account } = await makeLedger();
+    const payee = addPayee(ledger, "Bakery");
+    const budget = addEnvelope(ledger, "Groceries");
     addTransaction(ledger, account, { date: new Date(2025, 0, 1), amount: -100, payee, budget });
-    ledger.buildPayeeBudgetMap();
 
     expect(suggestBudget(ledger, payee)).toBe(budget);
     expect(suggestBudget(ledger, null)).toBeNull();
@@ -383,8 +339,8 @@ describe("findDuplicate", () => {
     importId: "PNT:gls:2025-12-17:-5293:1",
   };
 
-  it("finds transactions already imported with the same id", () => {
-    const { ledger, account } = makeLedger();
+  it("finds transactions already imported with the same id", async () => {
+    const { ledger, account } = await makeLedger();
     const existing = addTransaction(ledger, account, {
       date: new Date(2025, 11, 17),
       amount: -5293,
@@ -397,8 +353,8 @@ describe("findDuplicate", () => {
     });
   });
 
-  it("matches manually entered transactions within the date window", () => {
-    const { ledger, account } = makeLedger();
+  it("matches manually entered transactions within the date window", async () => {
+    const { ledger, account } = await makeLedger();
     const manual = addTransaction(ledger, account, {
       date: new Date(2025, 11, 15), // two days off
       amount: -5293,
@@ -412,16 +368,16 @@ describe("findDuplicate", () => {
     expect(findDuplicate(ledger, account, row, new Set([manual.id]))).toBeNull();
   });
 
-  it("ignores different amounts and far-away dates", () => {
-    const { ledger, account } = makeLedger();
+  it("ignores different amounts and far-away dates", async () => {
+    const { ledger, account } = await makeLedger();
     addTransaction(ledger, account, { date: new Date(2025, 11, 17), amount: -9999 });
     addTransaction(ledger, account, { date: new Date(2025, 10, 1), amount: -5293 });
 
     expect(findDuplicate(ledger, account, row, new Set())).toBeNull();
   });
 
-  it("finds transfers already imported on this account's side", () => {
-    const { ledger, account } = makeLedger();
+  it("finds transfers already imported on this account's side", async () => {
+    const { ledger, account } = await makeLedger();
     const savings = addAccount(ledger, "Savings");
     const transfer = addTransfer(ledger, {
       date: new Date(2025, 11, 17),
@@ -437,8 +393,8 @@ describe("findDuplicate", () => {
     });
   });
 
-  it("matches manually entered transfers using the account's signed amount", () => {
-    const { ledger, account } = makeLedger();
+  it("matches manually entered transfers using the account's signed amount", async () => {
+    const { ledger, account } = await makeLedger();
     const savings = addAccount(ledger, "Savings");
     const outgoing = addTransfer(ledger, {
       date: new Date(2025, 11, 16),
@@ -457,8 +413,8 @@ describe("findDuplicate", () => {
     expect(findDuplicate(ledger, savings, row, new Set())).toBeNull();
   });
 
-  it("matches the other side of a transfer that was imported from one account", () => {
-    const { ledger, account } = makeLedger();
+  it("matches the other side of a transfer that was imported from one account", async () => {
+    const { ledger, account } = await makeLedger();
     const savings = addAccount(ledger, "Savings");
     const transfer = addTransfer(ledger, {
       date: new Date(2025, 11, 17),
@@ -485,8 +441,8 @@ describe("findDuplicate", () => {
     expect(transfer.toStatus).toBe("cleared");
   });
 
-  it("prefers an exact transaction match over a transfer at the same distance", () => {
-    const { ledger, account } = makeLedger();
+  it("prefers an exact transaction match over a transfer at the same distance", async () => {
+    const { ledger, account } = await makeLedger();
     const savings = addAccount(ledger, "Savings");
     const manual = addTransaction(ledger, account, {
       date: new Date(2025, 11, 17),

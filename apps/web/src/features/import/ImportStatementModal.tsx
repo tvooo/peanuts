@@ -1,5 +1,5 @@
+import { derivedId } from "@peanuts/sync";
 import { ArrowLeftRight } from "lucide-react";
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { Combobox, type ComboboxOption } from "@/components/Combobox";
@@ -158,7 +158,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
   ).size;
 
   const handleImport = () => {
-    runInAction(() => {
+    ledger.act(() => {
       // Payees auto-created during this import, keyed by normalized raw name
       const createdPayees = new Map<string, Payee>();
 
@@ -171,10 +171,11 @@ export const ImportStatementModal = observer(function ImportStatementModal({
         if (reviewRow.duplicate?.kind === "manual") {
           // Link the statement row to the manually entered transaction
           // instead of creating a second one.
-          const existing = reviewRow.duplicate.transaction;
-          existing.importId = row.importId;
-          existing.importPayee = row.rawPayee || null;
-          existing.status = "cleared";
+          ledger.change(reviewRow.duplicate.transaction, (t) => {
+            t.importId = row.importId;
+            t.importPayee = row.rawPayee || null;
+            t.status = "cleared";
+          });
           continue;
         }
 
@@ -201,10 +202,14 @@ export const ImportStatementModal = observer(function ImportStatementModal({
           if (transfer.isCrossType) {
             transfer.budget = addBudget(ledger, reviewRow.budget);
           }
-          ledger.transfers.push(transfer);
           transfer.markImported(account, row.importId);
+          ledger.add(transfer);
           continue;
         }
+
+        // A row makes one transaction, which stays deleted if it was deleted
+        const id = derivedId("t", `import|${account.id}|${row.importId}`);
+        if (ledger.hasRecord(id)) continue;
 
         let payee = addPayee(ledger, reviewRow.payee);
         if (!payee && row.rawPayee) {
@@ -213,7 +218,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
           if (!payee) {
             payee = new Payee({ ledger, id: null });
             payee.name = cleanPayeeName(row.rawPayee);
-            ledger.payees.push(payee);
+            ledger.addPayee(payee);
             createdPayees.set(key, payee);
           }
         }
@@ -226,24 +231,21 @@ export const ImportStatementModal = observer(function ImportStatementModal({
           payee.addImportName(row.rawPayee);
         }
 
-        const posting = new TransactionPosting({ ledger, id: null });
+        const posting = new TransactionPosting({ ledger });
         posting.amount = row.amount;
         posting.note = row.memo;
         posting.budget = account.type === "tracking" ? null : addBudget(ledger, reviewRow.budget);
-        ledger.transactionPostings.push(posting);
 
-        const transaction = new Transaction({ ledger, id: null });
+        const transaction = new Transaction({ ledger, id });
         transaction.account = account;
         transaction.date = row.date;
         transaction.payee = payee;
         transaction.status = "cleared";
         transaction.importId = row.importId;
         transaction.importPayee = row.rawPayee || null;
-        transaction.postings.push(posting);
-        ledger.transactions.push(transaction);
-        ledger.updatePayeeBudget(transaction);
+        transaction.postings = [posting];
+        ledger.add(transaction);
       }
-      ledger.incrementVersion();
     });
     onClose();
   };

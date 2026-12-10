@@ -1,6 +1,5 @@
 import { startOfToday } from "date-fns";
 import { Archive, Eye, FileDown, Plus } from "lucide-react";
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -85,29 +84,12 @@ export const AccountPage = observer(function AccountPage() {
         setLastUsedDate(dateFromPrevious);
       }
 
-      let newTransactionId: string | null = null;
-      runInAction(() => {
-        const transactionPosting = new TransactionPosting({
-          ledger: ledger,
-          id: null,
-        });
-        transactionPosting.budget = null;
-        transactionPosting.amount = 0;
-        transactionPosting.note = "";
-        ledger.transactionPostings.push(transactionPosting);
-
-        const transaction = new Transaction({
-          ledger: ledger,
-          id: null,
-        });
-        transaction.account = currentAccount;
-        transaction.postings.push(transactionPosting);
-        transaction.date = dateToUse;
-        transaction.payee = null;
-        ledger.transactions.push(transaction);
-        newTransactionId = transaction.id;
-      });
-      setAutoEditTransactionId(newTransactionId);
+      const transaction = new Transaction({ ledger, id: null });
+      transaction.account = currentAccount;
+      transaction.postings = [new TransactionPosting({ ledger })];
+      transaction.date = dateToUse;
+      ledger.addUnsaved(transaction);
+      setAutoEditTransactionId(transaction.id);
     },
     [ledger, currentAccount, lastUsedDate]
   );

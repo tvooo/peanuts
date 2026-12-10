@@ -1,42 +1,45 @@
-import { action, observable } from "mobx";
-import type { Ledger } from "./Ledger";
+import { observable } from "mobx";
+import { type Fields, type Read, text, texts } from "./fields";
 import { Model } from "./Model";
 
 export class Payee extends Model {
+  static readonly defaults: Fields = { name: "", importNames: [] };
+
   @observable
-  accessor name: string = "New payee";
+  accessor name: string = "";
 
   /** Raw counterparty names from bank statements that map to this payee */
   @observable
   accessor importNames: string[] = [];
 
-  static fromJSON(json: any, ledger: Ledger): Payee {
-    const account = new Payee({ id: json.id, ledger });
-    account.name = json.name;
-    account.importNames = json.import_names || [];
-    return account;
+  get prefix() {
+    return "p";
   }
 
-  toJSON() {
-    return {
-      id: this.id,
-      name: this.name,
-      import_names: this.importNames,
-    };
+  get defaults() {
+    return Payee.defaults;
   }
 
-  @action
+  toFields(): Fields {
+    return { name: this.name, importNames: [...this.importNames] };
+  }
+
+  load(read: Read) {
+    this.name = text(read("name"));
+    this.importNames = texts(read("importNames"));
+  }
+
   setName(name: string) {
-    this.name = name;
-    this.notifyChange();
+    this.change((p) => {
+      p.name = name;
+    });
   }
 
-  @action
   addImportName(rawName: string) {
     const trimmed = rawName.trim();
-    if (!trimmed) return;
-    if (this.importNames.includes(trimmed)) return;
-    this.importNames.push(trimmed);
-    this.notifyChange();
+    if (!trimmed || this.importNames.includes(trimmed)) return;
+    this.change((p) => {
+      p.importNames = [...p.importNames, trimmed];
+    });
   }
 }

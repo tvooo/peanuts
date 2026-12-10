@@ -7,7 +7,6 @@ import {
 import { ArrowDown, ArrowDownUp, ArrowUp } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { Fragment, useCallback, useMemo, useState } from "react";
-import { RRule } from "rrule";
 import { AmountCell, HeaderCell } from "@/components/Table";
 import { Button } from "@/components/ui/button";
 import type { Ledger } from "@/models/Ledger";
@@ -32,55 +31,6 @@ type RecurringRow = RecurringTemplate;
 
 const columnHelper = createColumnHelper<RecurringRow>();
 
-// Helper to calculate monthly equivalent
-const calculateMonthlyAmount = (template: RecurringTemplate): number => {
-  try {
-    const rule = template.rrule;
-    const freq = rule.options.freq;
-    const interval = rule.options.interval || 1;
-
-    switch (freq) {
-      case RRule.DAILY:
-        return template.amount * 30;
-      case RRule.WEEKLY:
-        return (template.amount * 4) / interval;
-      case RRule.MONTHLY:
-        return template.amount;
-      case RRule.YEARLY:
-        return template.amount / 12;
-      default:
-        return template.amount;
-    }
-  } catch (e) {
-    console.error("Error calculating monthly amount:", e);
-    return template.amount;
-  }
-};
-
-// Helper to get recurrence type from template
-const getRecurrenceType = (template: RecurringTemplate): string => {
-  try {
-    const rule = template.rrule;
-    const freq = rule.options.freq;
-    const interval = rule.options.interval || 1;
-
-    switch (freq) {
-      case RRule.DAILY:
-        return "Daily";
-      case RRule.WEEKLY:
-        return interval === 2 ? "Biweekly" : "Weekly";
-      case RRule.MONTHLY:
-        return "Monthly";
-      case RRule.YEARLY:
-        return "Yearly";
-      default:
-        return "Other";
-    }
-  } catch {
-    return "Other";
-  }
-};
-
 export const RecurringTransactionsTable = observer(function RecurringTransactionsTable({
   ledger,
   groupBy,
@@ -96,7 +46,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
 
   if (recurrenceFilter !== "all") {
     filteredTemplates = filteredTemplates.filter((template) => {
-      const type = getRecurrenceType(template).toLowerCase();
+      const type = template.recurrence.toLowerCase();
       return type === recurrenceFilter;
     });
   }
@@ -110,8 +60,8 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
   // Sort by monthly amount
   if (sortOrder !== "none") {
     filteredTemplates.sort((a, b) => {
-      const amountA = Math.abs(calculateMonthlyAmount(a));
-      const amountB = Math.abs(calculateMonthlyAmount(b));
+      const amountA = Math.abs(a.monthlyAmount);
+      const amountB = Math.abs(b.monthlyAmount);
       return sortOrder === "asc" ? amountA - amountB : amountB - amountA;
     });
   }
@@ -122,7 +72,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
   if (groupBy === "recurrence") {
     // Group by recurrence type
     filteredTemplates.forEach((template) => {
-      const type = getRecurrenceType(template);
+      const type = template.recurrence;
       if (!groupedTemplates.has(type)) {
         groupedTemplates.set(type, []);
       }
@@ -277,7 +227,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
               const groupTemplates = groupedTemplates.get(groupKey)!;
               const groupMonthlyTotal = Math.abs(
                 groupTemplates.reduce((sum, template) => {
-                  return sum + calculateMonthlyAmount(template);
+                  return sum + template.monthlyAmount;
                 }, 0)
               );
 
@@ -328,7 +278,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
                         <AmountCell amount={template.amount} />
                       </td>
                       <td className="py-2 px-3 pr-2 text-sm">
-                        <AmountCell amount={calculateMonthlyAmount(template)} />
+                        <AmountCell amount={template.monthlyAmount} />
                       </td>
                       <td className="py-2 pr-2 px-3 text-sm align-middle">
                         <span className="text-ink-muted tabular-nums">

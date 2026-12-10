@@ -6,10 +6,9 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { startOfDay } from "date-fns";
 import { sortBy } from "lodash";
 import { CheckCheck } from "lucide-react";
-import { computed, runInAction } from "mobx";
+import { computed } from "mobx";
 import { observer } from "mobx-react-lite";
 import * as React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -27,6 +26,7 @@ import { keyLabel } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { BalanceAssertion } from "@/models/BalanceAssertion";
+import { toPlainDate } from "@/models/fields";
 import type { Ledger } from "@/models/Ledger";
 import type { Payee } from "@/models/Payee";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
@@ -112,11 +112,7 @@ function editingStateFor(entry: Entry, extra: Pick<EditingState, "isNew" | "from
 }
 
 function snapshot(item: Transaction | Transfer): string {
-  return JSON.stringify(
-    item instanceof Transaction
-      ? [item.toJSON(), item.postings.map((p) => p.toJSON())]
-      : item.toJSON()
-  );
+  return JSON.stringify(item.toFields());
 }
 
 function isEdited({ original, draft }: EditingState): boolean {
@@ -129,10 +125,9 @@ function saveDraft(
   original: Transaction | Transfer,
   draft: Transaction | Transfer
 ) {
-  runInAction(() => {
+  ledger.act(() => {
     addNewEntries(ledger, draft);
-    if (original instanceof Transaction && draft instanceof Transaction) original.copyFrom(draft);
-    else if (original instanceof Transfer && draft instanceof Transfer) original.copyFrom(draft);
+    ledger.save(original, draft);
   });
 }
 
@@ -212,13 +207,14 @@ export const TransactionsTable = observer(function TransactionsTable({
   // new row is dropped again and the open row shown.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per requested row
   React.useEffect(() => {
-    const transaction = ledger.transactions.find((t) => t.id === autoEditTransactionId);
-    const transfer = ledger.transfers.find((t) => t.id === autoEditTransferId);
-    const next: EditingState | null = transaction
-      ? { type: "transaction", original: transaction, draft: transaction.clone(), isNew: true }
-      : transfer
-        ? { type: "transfer", original: transfer, draft: transfer.clone(), isNew: true }
-        : null;
+    const transaction = ledger.getEntryByID(autoEditTransactionId);
+    const transfer = ledger.getEntryByID(autoEditTransferId);
+    const next: EditingState | null =
+      transaction instanceof Transaction
+        ? { type: "transaction", original: transaction, draft: transaction.clone(), isNew: true }
+        : transfer instanceof Transfer
+          ? { type: "transfer", original: transfer, draft: transfer.clone(), isNew: true }
+          : null;
     if (!next) return;
     onAutoEditProcessed?.();
     if (!startEditing(next)) {
@@ -370,7 +366,6 @@ export const TransactionsTable = observer(function TransactionsTable({
       if (!editingState) return;
       const { original, draft, isNew } = editingState;
       saveDraft(ledger, original, draft);
-      if (original instanceof Transaction && !convert) ledger.updatePayeeBudget(original);
       setEditingState(null);
       if (convert) {
         const replacement = convert();
@@ -487,13 +482,16 @@ export const TransactionsTable = observer(function TransactionsTable({
     template.budget = txn.postings[0]?.budget ?? null;
     template.amount = txn.postings.reduce((sum, p) => sum + p.amount, 0);
     template.note = txn.postings[0]?.note ?? "";
-    template.startDate = startOfDay(new Date());
-
-    // Monthly rrule using the transaction's day-of-month
-    const day = txn.date?.getDate() ?? 1;
-    template.rruleString = `FREQ=MONTHLY;BYMONTHDAY=${day}`;
-    // lastGeneratedDate stays null; the next occurrence is generated going forward.
-
+    // Monthly on the transaction's day; it becomes the first occurrence
+    template.rule = {
+      every: 1,
+      unit: "month",
+      weekdays: null,
+      day: null,
+      start: toPlainDate(txn.date ?? new Date()),
+      end: null,
+    };
+    template.source = txn;
     setRecurringTemplate(template);
   };
 

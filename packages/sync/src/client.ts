@@ -124,7 +124,9 @@ export class Client {
     if (snapshot && !dump) ({ cells, latest } = await read(false));
     this.replica.batch(() => {
       if (dump) this.replica.fill(dump);
-      for (const c of cells) this.put(this.read(c));
+      // Key records first, so that the cells they unlock decrypt
+      for (const c of cells) if (isPlainRecord(c.record)) this.put(this.read(c));
+      for (const c of cells) if (!isPlainRecord(c.record)) this.put(this.read(c));
     });
     this.applied = new Applied(latest);
     this.unsavedCells = cells.length;

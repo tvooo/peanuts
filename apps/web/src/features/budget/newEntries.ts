@@ -21,11 +21,11 @@ export function newBudget(ledger: Ledger, name: string): Budget {
 }
 
 export function isNewPayee(ledger: Ledger, payee: Payee | null): boolean {
-  return !!payee && !ledger.payees.includes(payee);
+  return !!payee && !ledger.isLive(payee);
 }
 
 export function isNewBudget(ledger: Ledger, budget: Budget | null): boolean {
-  return !!budget && !ledger._budgets.includes(budget);
+  return !!budget && !ledger.isLive(budget);
 }
 
 /** The ledger's payee for a new one: an existing payee of the same name, or the new one, added */
@@ -33,7 +33,7 @@ export function addPayee(ledger: Ledger, payee: Payee | null): Payee | null {
   if (!payee || !isNewPayee(ledger, payee)) return payee;
   const existing = ledger.payees.find((p) => sameName(p.name, payee.name));
   if (existing) return existing;
-  ledger.payees.push(payee);
+  ledger.addPayee(payee);
   return payee;
 }
 
@@ -42,11 +42,11 @@ export function addBudget(ledger: Ledger, budget: Budget | null): Budget | null 
   if (!budget || !isNewBudget(ledger, budget)) return budget;
   const existing = ledger._budgets.find((b) => !b.isToBeBudgeted && sameName(b.name, budget.name));
   if (existing) return existing;
-  ledger._budgets.push(budget);
+  ledger.addBudget(budget);
   return budget;
 }
 
-/** Adds the new payees and categories a draft refers to; call in an action, before saving it */
+/** Adds the new payees and categories a draft refers to; call in `Ledger.act`, before saving it */
 export function addNewEntries(ledger: Ledger, draft: Transaction | Transfer) {
   if (draft instanceof Transaction) {
     draft.payee = addPayee(ledger, draft.payee);

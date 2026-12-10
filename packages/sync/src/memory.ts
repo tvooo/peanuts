@@ -1,4 +1,4 @@
-import { type Cell, type CellKey, keyOf, sameKey } from "./cell";
+import { type Cell, type CellKey, keyOf } from "./cell";
 import {
   emptyMeta,
   type Meta,
@@ -16,7 +16,8 @@ export class MemoryStorage implements Storage {
   private cells = new Map<string, Cell>();
   /** Version per record. */
   private stamps = new Map<string, number>();
-  private outbox: OutboxEntry[] = [];
+  /** By cell key, in insertion order; replaced, never changed, by a transaction */
+  private outbox = new Map<string, OutboxEntry>();
   private meta: Meta = emptyMeta();
   private latest = 0;
   private droppedAt = 0;
@@ -55,6 +56,12 @@ export class MemoryStorage implements Storage {
       if (cell) this.cells.set(key, cell);
       else this.cells.delete(key);
     };
+    let ownOutbox = false;
+    const outbox = () => {
+      if (!ownOutbox) this.outbox = new Map(this.outbox);
+      ownOutbox = true;
+      return this.outbox;
+    };
     const stamp = (key: string, v: number | undefined) => {
       const old = this.stamps.get(key);
       undo.push(() => (old === undefined ? this.stamps.delete(key) : this.stamps.set(key, old)));
@@ -75,7 +82,7 @@ export class MemoryStorage implements Storage {
           set(key, undefined);
           stamp(recordKey(c.space, c.record), undefined);
         }
-        this.outbox = this.outbox.filter((e) => e.space !== space);
+        for (const [key, e] of outbox()) if (e.space === space) outbox().delete(key);
         this.droppedAt = version();
         this.snapshot = undefined;
       },
@@ -91,15 +98,17 @@ export class MemoryStorage implements Storage {
         if (s.version > (this.snapshot?.version ?? -1) && s.version >= this.droppedAt)
           this.snapshot = s;
       },
-      outbox: async () => [...this.outbox],
+      outbox: async () => [...this.outbox.values()],
       enqueue: async (e) => {
-        this.outbox = [...this.outbox.filter((o) => !sameKey(o, e)), e];
+        outbox().delete(keyOf(e));
+        outbox().set(keyOf(e), e);
       },
       reclock: async (k, hlc) => {
-        this.outbox = this.outbox.map((o) => (sameKey(o, k) ? { ...o, hlc } : o));
+        const entry = this.outbox.get(keyOf(k));
+        if (entry) outbox().set(keyOf(k), { ...entry, hlc });
       },
       dequeue: async (k: CellKey) => {
-        this.outbox = this.outbox.filter((o) => !sameKey(o, k));
+        if (this.outbox.has(keyOf(k))) outbox().delete(keyOf(k));
       },
       meta: async () => structuredClone(this.meta),
       setMeta: async (m) => {
