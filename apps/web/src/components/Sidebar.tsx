@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowLeftRight,
   BarChart3,
   CalendarSync,
   ChartSpline,
@@ -8,13 +9,12 @@ import {
   type LucideIcon,
   PiggyBank,
   Plus,
-  Save,
   Users,
   Wallet,
 } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import { CreateAccountModal } from "@/components/CreateAccountModal";
 import { Currency } from "@/components/Currency";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
   );
 
 export const Sidebar = observer(function Sidebar() {
-  const { ledger, saveLedger } = useLedger();
+  const { ledger } = useLedger();
   const [createType, setCreateType] = useState<AccountType | null>(null);
   const accounts = ledger?.accounts ?? [];
   const open = (type: AccountType) => accounts.filter((a) => !a.archived && a.type === type);
@@ -54,18 +54,16 @@ export const Sidebar = observer(function Sidebar() {
         </div>
         <strong className="truncate text-sm">{ledger?.name}</strong>
         <Button
-          onClick={saveLedger}
-          disabled={!ledger?.isDirty}
+          asChild
           size="icon-sm"
           variant="ghost"
-          className="relative ml-auto"
-          title="Save (⌘S)"
-          aria-label="Save"
+          className="ml-auto"
+          title="All ledgers"
+          aria-label="All ledgers"
         >
-          <Save size={16} />
-          {ledger?.isDirty && (
-            <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-issue" />
-          )}
+          <Link to="/">
+            <ArrowLeftRight size={16} />
+          </Link>
         </Button>
       </div>
 

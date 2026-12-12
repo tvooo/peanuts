@@ -8,4 +8,4 @@ A template's rule, and how its occurrences are generated, shown, converted and d
 - `RecurringTemplate`: a template's fields, its next date and its description.
 - `Ledger`: `convertToTemplate`, `deleteTemplate`, `hiddenOccurrences`, and `generate`, which
   runs after a template is written.
-- `App.tsx`: generates on load, before each save, and when the date changes.
+- `app/device.ts` generates at launch, and `App.tsx` when the date changes.

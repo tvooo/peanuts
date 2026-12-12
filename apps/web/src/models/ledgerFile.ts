@@ -209,10 +209,16 @@ export function ledgerFileRecords(file: unknown, now: number): Map<string, Field
 
 const dateOrNull = (date: Date | null) => (date ? toPlainDate(date) : null);
 
-/** The ledger file of a ledger's live records, as the app shows them */
+const byId = <T extends { id: string }>(list: T[]) =>
+  [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+/**
+ * The ledger file of a ledger's live records, as the app shows them: accounts, groups and
+ * envelopes in shown order, the rest by ID
+ */
 export function exportLedgerFile(ledger: Ledger) {
   const id = (model: { id: string } | null) => model?.id ?? null;
-  const transactions = ledger.transactions;
+  const transactions = byId(ledger.transactions);
   const lastGenerated = new Map<string, string>();
   for (const t of transactions) {
     if (!t.recurringTemplateId || !t.occurrence) continue;
@@ -238,7 +244,7 @@ export function exportLedgerFile(ledger: Ledger) {
       is_favorited: b.isFavorited,
       note: b.note,
     })),
-    payees: ledger.payees.map((p) => ({
+    payees: byId(ledger.payees).map((p) => ({
       id: p.id,
       name: p.name,
       import_names: [...p.importNames],
@@ -262,7 +268,7 @@ export function exportLedgerFile(ledger: Ledger) {
         note: p.note,
       }))
     ),
-    recurring_templates: ledger.recurringTemplates
+    recurring_templates: byId(ledger.recurringTemplates)
       .filter((r) => r.rule)
       .map((r) => ({
         id: r.id,
@@ -276,7 +282,7 @@ export function exportLedgerFile(ledger: Ledger) {
         payee_id: id(r.payee),
         note: r.note,
       })),
-    moves: ledger.moves.map((m) => ({
+    moves: byId(ledger.moves).map((m) => ({
       id: m.id,
       from_budget_id: id(m.from),
       to_budget_id: id(m.to),
@@ -285,7 +291,7 @@ export function exportLedgerFile(ledger: Ledger) {
       created_at: m.createdAt.toISOString(),
       note: m.note,
     })),
-    transfers: ledger.transfers.map((x) => ({
+    transfers: byId(ledger.transfers).map((x) => ({
       id: x.id,
       from_account_id: id(x.fromAccount),
       to_account_id: id(x.toAccount),
@@ -298,7 +304,7 @@ export function exportLedgerFile(ledger: Ledger) {
       from_import_id: x.fromImportId,
       to_import_id: x.toImportId,
     })),
-    goals: ledger.goals.map((g) => ({
+    goals: byId(ledger.goals).map((g) => ({
       id: g.id,
       type: g.type,
       target_amount: g.targetAmount,

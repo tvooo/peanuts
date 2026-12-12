@@ -39,7 +39,7 @@ interface Summary {
   goals: Record<string, unknown>;
   templates: Record<string, unknown>;
   balances: Record<string, [number, number]>;
-  /** Per month: Ready to Assign, and each envelope's assigned, activity and available */
+  /** Per month: To Be Budgeted, and each envelope's assigned, activity and available */
   months: Record<string, { ready: number; envelopes: Record<string, number[]> }>;
 }
 

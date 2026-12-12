@@ -22,7 +22,7 @@ import type { Model } from "./Model";
 import { Move } from "./Move";
 import { Payee } from "./Payee";
 import { RecurringTemplate } from "./RecurringTemplate";
-import { hiddenOccurrences, type Occurrence, type Rule } from "./repeats";
+import { hiddenOccurrences, isStale, type Occurrence, type Rule } from "./repeats";
 import { Transfer } from "./Transfer";
 
 /** The data model version this client knows (docs/sync.md §9.2) */
@@ -137,10 +137,6 @@ export class Ledger {
   @observable
   accessor _version = 0;
 
-  /** Whether anything changed since `markClean` */
-  @observable
-  accessor isDirty = false;
-
   @observable
   accessor name: string = "";
 
@@ -209,11 +205,7 @@ export class Ledger {
     }
     const records = new Set<string>();
     for (const c of change.cells) if (c.space === this.space) records.add(c.record);
-    if (!records.size) return;
-    this.refresh(records);
-    runInAction(() => {
-      this.isDirty = true;
-    });
+    if (records.size) this.refresh(records);
   }
 
   private reader(record: string): Read {
@@ -293,7 +285,7 @@ export class Ledger {
     return this.values<BudgetCategory>("g").sort(byOrder);
   }
 
-  /** Every envelope, "Ready to Assign" included, in shown order within their groups */
+  /** Every envelope, "To Be Budgeted" included, in shown order within their groups */
   @computed({ keepAlive: true })
   get _budgets(): Budget[] {
     return this.values<Budget>("b").sort(byOrder);
@@ -438,9 +430,6 @@ export class Ledger {
         this.pendingFields.set(write.record, (this.pendingFields.get(write.record) ?? 0) + 1);
       this.pending.set(key, { value: write.value, token });
     }
-    runInAction(() => {
-      this.isDirty = true;
-    });
     this.refresh(new Set(staged.map((s) => s.write.record)));
     if (!this.batch) {
       this.commit(staged);
@@ -774,12 +763,6 @@ export class Ledger {
     });
   }
 
-  markClean() {
-    runInAction(() => {
-      this.isDirty = false;
-    });
-  }
-
   deleteTransaction(transaction: Transaction) {
     this.remove(transaction);
   }
@@ -816,19 +799,21 @@ export class Ledger {
     return template;
   }
 
-  /** Deletes a template and its untouched upcoming occurrences; the others stay as they are */
+  /**
+   * Deletes a template with its untouched occurrences that are upcoming or that an older rule
+   * made (docs/sync.md §9.5); the others stay as ordinary transactions
+   */
   deleteTemplate(template: RecurringTemplate) {
-    const upcoming = this.values<Transaction>("t").filter(
-      (t) =>
-        t.recurringTemplateId === template.id &&
-        t.occurrence &&
-        !t.touched &&
-        t.date &&
-        toPlainDate(t.date) > this.today
-    );
+    const rule = template.rule;
+    const doomed = this.values<Transaction>("t").filter((t) => {
+      if (t.recurringTemplateId !== template.id || !t.occurrence || t.touched) return false;
+      const date = t.date && toPlainDate(t.date);
+      if (date !== null && date > this.today) return true;
+      return !!rule && isStale(rule, { id: t.id, occurrence: t.occurrence, date, touched: false });
+    });
     this.act(() => {
       this.remove(template);
-      for (const t of upcoming) this.remove(t);
+      for (const t of doomed) this.remove(t);
     });
   }
 

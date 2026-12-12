@@ -182,7 +182,7 @@ Decrypting every cell at launch takes about half a second for 80,000 cells, so e
 - **Contents:** JSON of every cell's clock and parsed value, or for a value that doesn't decrypt, its wire value. Encrypted with AES-256-GCM under the device key (§8.2), a random 96-bit IV, and associated data `peanuts/snapshot|<version>`.
 - **Version:** the greatest version up to which the device has applied every change, from itself and other tabs. A snapshot replaces the stored one only if its version is greater, and not less than the last dropped space's.
 - **Launch:** in one transaction, read the snapshot and the records stamped after its version; then decrypt the snapshot, and those records' cells over it. Without a snapshot, or if it doesn't decrypt, decrypt every cell.
-- **Writing:** when the app goes to the background, and after a launch or sync that decrypted many cells.
+- **Writing:** when the app goes to the background, and after a launch, sync or import that decrypted or wrote many cells.
 
 ## 8. Keys
 
@@ -276,9 +276,9 @@ Optional per device, not synced: the device key is replaced by one derived from 
 
 ### 9.1 Rules
 
-- Cells hold facts people entered or imported. Computed values (balances, assigned, available, Ready to Assign, generation progress) are never stored.
+- Cells hold facts people entered or imported. Computed values (balances, assigned, available, To Be Budgeted, generation progress) are never stored.
 - One user action writes one record where it can. Sync is atomic per cell: another device can see part of an action.
-- Rules across records become warnings. Concurrent edits can break them (Ready to Assign below zero, an overspent envelope), so clients show such states and never refuse them.
+- Rules across records become warnings. Concurrent edits can break them (To Be Budgeted below zero, an overspent envelope), so clients show such states and never refuse them.
 - History lives in domain records (moves), not in sync metadata.
 
 ### 9.2 Records
@@ -300,7 +300,7 @@ Optional per device, not synced: the device key is replaced by one derived from 
 
 - Every ledger record has `created` (ms) and `deleted` (bool, default `false`). Creating a record writes `created` and its non-default cells. A record without `created` isn't shown. A record is **live** if it has `created` and isn't deleted.
 - Dates are plain (`2026-12-09`); months are `2026-12`. Amounts are integer cents.
-- Links are record IDs in the same space. A link reads as null if its record isn't live: a transaction shows as uncategorized or without payee, an envelope as ungrouped, and a move's side counts as Ready to Assign. A transaction whose `account` isn't live, or a transfer whose `from` or `to` isn't live, is hidden and counts nowhere; clients warn while any exist. Deleting a group leaves its envelopes ungrouped. Clients don't offer to delete accounts, envelopes or payees that live records link to; accounts and envelopes can be archived instead.
+- Links are record IDs in the same space. A link reads as null if its record isn't live: a transaction shows as uncategorized or without payee, an envelope as ungrouped, and a move's side counts as To Be Budgeted. A transaction whose `account` isn't live, or a transfer whose `from` or `to` isn't live, is hidden and counts nowhere; clients warn while any exist. Deleting a group leaves its envelopes ungrouped. Clients don't offer to delete accounts, envelopes or payees that live records link to; accounts and envelopes can be archived instead.
 - **Sorting by order:** by `order`, null last; then record ID.
 
 | `ledger` field | Value | Default |
@@ -331,7 +331,7 @@ A client that knows a lower `schema` shows the ledger read-only and asks to be u
 | `archived` | bool | `false` |
 | `favorite` | bool | `false` |
 
-The inflow envelope ("Ready to Assign") has the derived ID from `inflow`.
+The inflow envelope, "To Be Budgeted", has the derived ID from `inflow`.
 
 | Payee field | Value | Default |
 |---|---|---|
@@ -423,7 +423,7 @@ As Horizons' repeats, except that an occurrence is a payment: none is skipped, a
 
 **Occurrences** of a template are the transactions in its ledger with that `template` and a non-null `occurrence`. One is **upcoming** while its `date` is after today, and **due** from then on. It is **touched** if any of its cells has a clock other than the minimal one.
 
-**Generating:** every client, after each sync attempt, after writing a template and when the local date changes, for each live template with a rule and a live `account`:
+**Generating:** every client, at launch, after each sync attempt, after writing a template and when the local date changes, for each live template with a rule and a live `account`:
 
 - The **horizon** is the rule's first date after today; if there is none, nothing is generated.
 - The **floor** is the greatest `occurrence` of the template's occurrences, live or not, except those hidden by rule 1 below; with none, the day before `start`.
@@ -440,7 +440,7 @@ Nothing is written, so all devices with the same cells show the same.
 
 **Converting** a transaction makes it the first occurrence of a new template. The template's ID string is `template|<transaction>` (prefix `r`), so devices converting the same transaction make one template. With the action's clock, in this order: the transaction's `template` and `occurrence` (its `date`); then the template's `rule` (`start` the transaction's `date`), `account` and `payee` from the transaction, `envelope` and `note` from its first posting, `amount` its total, omitting defaults, `deleted` false if it has that cell, and `created` last.
 
-**Deleting** a template also deletes its untouched upcoming occurrences, with the same tick. Its other occurrences stay as ordinary transactions.
+**Deleting** a template also deletes, with the same tick, its untouched occurrences that are upcoming or hidden by rule 1. Its other occurrences stay as ordinary transactions.
 
 **Ledger files** hold RRULE strings: weekly or every other week on weekdays, and monthly or yearly on a day or the last day (`BYMONTHDAY=-1`, which becomes `day` 31). All convert. The rule's `start` is the old rule's first date after `last_generated_date`, or on or after the old start if that's null. Transactions with the template's `recurring_template_id` become its occurrences, with `occurrence` their `date`.
 
@@ -494,14 +494,14 @@ If a neighbour's key is null or the two are equal, first write new keys, in show
 | Rule changed on one device, older rule generating on another | The older rule's untouched occurrences from the new `start` on are hidden |
 | Two untouched upcoming occurrences | The earlier shows; the later is hidden until the earlier is due |
 | Same transaction converted on two devices | One template; its fields and the transaction's merge as usual |
-| Template deleted | Untouched upcoming occurrences are deleted with it; the rest stay as ordinary transactions |
+| Template deleted | Untouched occurrences that are upcoming or from an older rule are deleted with it; the rest stay as ordinary transactions |
 | Envelope reordered vs. regrouped | Both survive: it sorts by its key in the new group |
 | Equal order keys | Record ID |
-| Envelope, group or payee deleted while linked elsewhere | Link reads as null: uncategorized, ungrouped, no payee; a move's side counts as Ready to Assign |
+| Envelope, group or payee deleted while linked elsewhere | Link reads as null: uncategorized, ungrouped, no payee; a move's side counts as To Be Budgeted |
 | Account deleted while it has transactions | They're hidden and counted nowhere; clients warn |
 | Same payee created on two devices | Two payees; merging is a UI action |
 | Import names added to one payee on two devices | Greater wins |
-| Ready to Assign below zero after concurrent moves | Allowed; shown as a warning |
+| To Be Budgeted below zero after concurrent moves | Allowed; shown as a warning |
 | Two ledger keys created at once | Both valid; writers use the greater |
 | Wrap from an unverified person | Ignored until verified |
 | Member removed | New key for later writes; they keep what they could read |

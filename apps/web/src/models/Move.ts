@@ -14,7 +14,7 @@ import {
 } from "./fields";
 import { Model } from "./Model";
 
-/** Money moved between two envelopes for a month; null is "Ready to Assign" */
+/** Money moved between two envelopes for a month; null is "To Be Budgeted" */
 export class Move extends Model {
   static readonly defaults: Fields = {
     from: null,

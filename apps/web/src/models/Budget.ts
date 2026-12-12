@@ -5,7 +5,7 @@ import { type Fields, flag, link, orderKey, type Read, text } from "./fields";
 import type { Goal } from "./Goal";
 import { Model } from "./Model";
 
-/** The inflow envelope, "Ready to Assign" */
+/** The inflow envelope, "To Be Budgeted" */
 export const INFLOW_ID = derivedId("b", "inflow");
 
 /** An envelope */

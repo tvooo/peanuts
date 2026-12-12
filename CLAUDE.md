@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Peanuts is a personal finance web app for envelope budgeting. Runs entirely in-browser using the File System Access API with JSON file storage.
+Peanuts is a personal finance web app for envelope budgeting. Runs entirely in the browser; ledgers are kept encrypted in IndexedDB (`docs/sync.md`).
 
 **Tech Stack:** React 18 + TypeScript + Vite + MobX + React Router 7 + Radix UI + Tailwind CSS
 
@@ -42,13 +42,13 @@ Models in `apps/web/src/models/` extend `Model` base class with MobX decorators 
 - **Budget** / **Move**: Envelopes, and money moved between them for a month ("To Be Budgeted" is one)
 - **Transfer**: Inter-account movements (processed in App.tsx)
 
-### File System
+### Storage
 
-Uses File System Access API. File handle managed in `App.tsx`, provided via `LedgerContext`. A file is imported into an in-memory `@peanuts/sync` client (`models/session.ts`, `models/ledgerFile.ts`), shown by `Ledger`, and saved with `exportLedgerFile`.
+`app/device.ts` opens one `@peanuts/sync` client over IndexedDB for all ledgers, shared with other tabs. `App.tsx` shows one ledger, provided via `LedgerContext`. Ledger files are imported and exported on the open page (`models/ledgerFile.ts`).
 
 ### Routes (`apps/web/src/App.tsx`)
 
-`/` OpenPage | `/budget` BudgetPage | `/ledger/:accountName` AccountPage | `/subscriptions` | `/payees`
+`/` OpenPage (the ledgers) | `/budget` BudgetPage | `/ledger/:accountName` AccountPage | `/subscriptions` | `/payees`
 
 ### Components
 

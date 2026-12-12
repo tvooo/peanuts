@@ -316,7 +316,7 @@ describe("moves", () => {
     expect(ledger.budgetAssignedForMonth(groceries, month)).toBe(5000);
   });
 
-  it("counts a side whose envelope is deleted as Ready to Assign", async () => {
+  it("counts a side whose envelope is deleted as To Be Budgeted", async () => {
     const { ledger, inflow, groceries, month } = await setupBudgets();
     ledger.setAssigned(groceries, month, 5000);
     expect(ledger.budgetAvailableForMonth(inflow, month)).toBe(-5000);
@@ -516,6 +516,23 @@ describe("repeats", () => {
     ledger.deleteTemplate(template);
     expect(dates(ledger)).toEqual(["2026-10-15", "2026-11-15"]);
     expect(ledger.transactions.every((t) => t.recurringTemplateId === template.id)).toBe(true);
+  });
+
+  it("deletes, with the template, untouched occurrences an older rule made", async () => {
+    const { ledger, session, setToday, template } = await setup();
+    template.change((r) => {
+      r.rule = { ...rule, day: 20, start: TODAY };
+    });
+    await ledger.settled();
+    await session.client.generate();
+    setToday("2026-12-16");
+    // The 15th, made under the old rule, is due but hidden
+    expect(dates(ledger)).toEqual(["2026-10-15", "2026-11-15", "2026-12-20"]);
+    expect(ledger.hiddenOccurrences.size).toBe(1);
+    ledger.deleteTemplate(template);
+    expect(dates(ledger)).toEqual(["2026-10-15", "2026-11-15"]);
+    expect(ledger.hiddenOccurrences.size).toBe(0);
+    expect(ledger.orphanCount).toBe(0);
   });
 
   it("converts a transaction into the first occurrence of a template", async () => {
