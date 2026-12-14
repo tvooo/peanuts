@@ -19,6 +19,7 @@ import { CreateAccountModal } from "@/components/CreateAccountModal";
 import { Currency } from "@/components/Currency";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { SyncStatus } from "@/features/sync/SyncStatus";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import { useLedger } from "@/utils/useLedger";
@@ -94,6 +95,10 @@ export const Sidebar = observer(function Sidebar() {
           <AccountGroup title="Archived" icon={Archive} accounts={archived} defaultOpen={false} />
         )}
       </nav>
+
+      <div className="flex shrink-0 px-2 pb-3">
+        <SyncStatus />
+      </div>
 
       <CreateAccountModal
         open={createType !== null}

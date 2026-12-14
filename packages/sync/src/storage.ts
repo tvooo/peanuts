@@ -1,6 +1,8 @@
 import type { Cell, CellKey } from "./cell";
 import { newNode } from "./cell";
 import type { Clock } from "./clock";
+import type { Person } from "./http";
+import type { DeviceSealed } from "./identity";
 import type { StoredIdentity } from "./keys";
 
 export interface SpaceInfo {
@@ -26,8 +28,16 @@ export interface Meta {
   afterRestore: boolean;
   /** Spaces without access that the user chose to keep. */
   kept: string[];
+  /** Spaces to register with `/spaces` before their cells are pushed. */
+  register: string[];
+  /** The person the server's token is for, as pairing said. */
+  paired?: Person;
+  /** The person whose data this device holds: the first it paired as. */
+  owner?: Person;
   /** This device's identity, kept here until and after it reaches the personal space. */
   identity?: StoredIdentity;
+  /** The recovery key, under the device key, until the user confirms they stored it. */
+  recovery?: DeviceSealed;
 }
 
 export const emptyMeta = (): Meta => ({
@@ -39,6 +49,7 @@ export const emptyMeta = (): Meta => ({
   spaces: [],
   afterRestore: false,
   kept: [],
+  register: [],
 });
 
 /** The snapshot as stored: encrypted (docs/sync.md §7.1). */

@@ -91,6 +91,12 @@ export interface ClientOptions {
   onChange?: (change: StorageChange) => void;
   /** Records to generate, such as due occurrences: written with the minimal clock where the record has no cell. */
   generate?: (replica: Replica) => Write[];
+  /** Registers a space with `POST /spaces`; rejects on network failure. */
+  registerSpace?: (space: string) => Promise<{ status: number; body: unknown }>;
+  /** Runs after each sync that reached the server, holding the lock; returns whether it wrote. */
+  afterSync?: () => Promise<boolean>;
+  /** `set` or `generate` wrote cells, which a sync should push. */
+  onEdit?: () => void;
 }
 
 const PUSH_CELLS = 500;
@@ -152,8 +158,8 @@ export class Client {
     return this.options.storage.transaction((tx) => tx.meta());
   }
 
-  /** Writes cells as one user action, with one tick. */
-  async set(writes: Write[]): Promise<Cell[]> {
+  /** Writes cells as one user action, with one tick. `register` names a space created by it. */
+  async set(writes: Write[], { register }: { register?: string } = {}): Promise<Cell[]> {
     if (new Set(writes.map(keyOf)).size < writes.length)
       throw new Error("an action writes each cell once");
     const { won, version } = await this.options.storage.transaction(async (tx) => {
@@ -161,10 +167,12 @@ export class Client {
       const last = tick(meta.last, this.now() + meta.offset);
       const hlc = formatHlc(last, meta.node);
       const items = writes.map((w) => this.seal(w, hlc));
-      await tx.setMeta({ ...meta, last });
+      const toRegister = register ? [...new Set([...meta.register, register])] : meta.register;
+      await tx.setMeta({ ...meta, last, register: toRegister });
       return this.write(tx, items);
     });
     this.show(won, [], version);
+    if (won.length) this.options.onEdit?.();
     return won.map((i) => i.cell);
   }
 
@@ -183,6 +191,7 @@ export class Client {
       return this.write(tx, fresh);
     });
     this.show(won, [], version);
+    if (won.length) this.options.onEdit?.();
     return won.map((i) => i.cell);
   }
 
@@ -197,6 +206,7 @@ export class Client {
     });
     this.applied.add(change.version);
     this.unsavedCells += cells.length;
+    if (cells.some((c) => c?.record.startsWith("k_"))) this.rekey();
   }
 
   /** Reads cells again that didn't decrypt, such as after a key arrived. */
@@ -222,8 +232,9 @@ export class Client {
 
   private async syncAll(): Promise<SyncResult> {
     const result = await this.exchange();
+    const wrote = result.ok && (await this.options.afterSync?.());
     const generated = await this.generate();
-    return result.ok && generated.length ? this.exchange() : result;
+    return result.ok && (wrote || generated.length) ? this.exchange() : result;
   }
 
   /** Encrypts a write with the space's current key, inside the transaction that ticked `hlc`. */
@@ -283,6 +294,8 @@ export class Client {
       for (const s of dropped) this.replica.dropSpace(s);
       for (const item of items) this.put(item);
     });
+    // Cells read before the key records that unlock them
+    if (items.some((i) => i.cell.record.startsWith("k_"))) this.rekey();
     if (version === undefined) return;
     this.applied.add(version);
     this.unsavedCells += items.length;
@@ -318,8 +331,10 @@ export class Client {
     return { ok: false, error: "network", retry: true };
   }
 
-  /** One push and pull. */
+  /** One push and pull, after registering spaces. */
   private async step(): Promise<"done" | "again" | SyncError> {
+    const failed = await this.registerSpaces();
+    if (failed) return failed;
     const request = await this.options.storage.transaction(async (tx): Promise<SyncRequest> => {
       const meta = await tx.meta();
       return {
@@ -333,6 +348,52 @@ export class Client {
     if ("error" in answer) return answer;
     const pending = await this.receive(request, answer);
     return answer.more || pending ? "again" : "done";
+  }
+
+  /**
+   * Registers spaces created here, and all local ones before the first sync, which were made
+   * here too (docs/sync.md §5). A space that's taken stays local.
+   */
+  private async registerSpaces(): Promise<SyncError | undefined> {
+    const { registerSpace } = this.options;
+    if (!registerSpace) return undefined;
+    const meta = await this.meta();
+    const listed = new Set(writable(meta));
+    const local = meta.database === null ? this.replica.spaceIds() : [];
+    for (const space of new Set([...meta.register, ...local])) {
+      if (listed.has(space)) {
+        await this.registered(space, false);
+        continue;
+      }
+      let answer: Awaited<ReturnType<typeof registerSpace>>;
+      try {
+        answer = await registerSpace(space);
+      } catch {
+        return { error: "network" };
+      }
+      const body = answer.body as Partial<SyncError>;
+      if (answer.status === 200 || body.error === "space_taken") {
+        await this.registered(space, answer.status === 200);
+        continue;
+      }
+      if (answer.status >= 500 || typeof body.error !== "string") return { error: "network" };
+      return body as SyncError;
+    }
+    return undefined;
+  }
+
+  /** Takes a space off the list to register; if `granted`, lets its cells be pushed. */
+  private registered(space: string, granted: boolean) {
+    return this.options.storage.transaction(async (tx) => {
+      const meta = await tx.meta();
+      const info: SpaceInfo = { id: space, name: "", personal: false, access: "write" };
+      const spaces = meta.spaces.filter((s) => s.id !== space);
+      await tx.setMeta({
+        ...meta,
+        register: meta.register.filter((s) => s !== space),
+        spaces: granted ? [...spaces, info] : meta.spaces,
+      });
+    });
   }
 
   /** Sends a request and takes the clock offset from its answer. */
@@ -384,6 +445,7 @@ export class Client {
 
     const changed: Cell[] = [];
     const dropped: string[] = [];
+    const local = this.replica.spaceIds();
     const { pending, version } = await this.options.storage.transaction(async (tx) => {
       const meta = await tx.meta();
       const cursors = { ...meta.cursors, ...page.cursors };
@@ -402,6 +464,10 @@ export class Client {
         if (accepted.has(c.space) && outbox.get(keyOf(c)) === c.hlc) await tx.dequeue(c);
       }
 
+      const listed = new Set(page.spaces.map((s) => s.id));
+      const register = meta.afterRestore
+        ? [...new Set([...meta.register, ...local.filter((s) => !listed.has(s))])]
+        : meta.register;
       const kept = new Set(meta.kept.filter((id) => !accepted.has(id)));
       for (const s of lost) {
         if (kept.has(s.id)) continue;
@@ -421,11 +487,15 @@ export class Client {
         spaces: page.spaces,
         kept: [...kept],
         afterRestore: meta.afterRestore && page.more,
+        register,
       };
       await tx.setMeta(next);
-      const held = heldSpaces(next);
+      // Even if it lists no spaces, a response says what's writable
+      const held = heldSpaces(next, true);
       return {
-        pending: (await tx.outbox()).some((e) => !held(e.space)),
+        pending:
+          (this.options.registerSpace !== undefined && register.length > 0) ||
+          (await tx.outbox()).some((e) => !held(e.space)),
         version: changed.length || dropped.length ? await tx.version() : undefined,
       };
     });
@@ -493,9 +563,8 @@ export const writable = (meta: Meta) =>
   meta.spaces.filter((s) => s.access === "write").map((s) => s.id);
 
 /** Spaces whose cells stay in the outbox: known not to be writable. */
-const heldSpaces = (meta: Meta) => {
+const heldSpaces = (meta: Meta, known = meta.spaces.length > 0) => {
   const write = new Set(writable(meta));
-  const known = meta.spaces.length > 0;
   return (space: string) => known && !write.has(space);
 };
 

@@ -1,9 +1,11 @@
 import { Download, FileText, PiggyBank, Plus, Upload } from "lucide-react";
+import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { type Device, download, saveSnapshotIfMany } from "@/app/device";
 import { notify } from "@/app/toast";
 import { Field } from "@/components/Field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SyncPanel } from "@/features/sync/SyncPanel";
 import { Ledger } from "@/models/Ledger";
 import { exportLedgerFile } from "@/models/ledgerFile";
 import { createLedger, importLedger, ledgersIn } from "@/models/session";
@@ -41,12 +44,14 @@ function useLedgerList(device: Device | null) {
   return ledgers;
 }
 
-export const OpenPage = () => {
+export const OpenPage = observer(function OpenPage() {
   const { ledger, device, openLedger, busy } = useLedger();
   const navigate = useNavigate();
   const ledgers = useLedgerList(device);
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Spaces the server syncs, once this device paired and synced
+  const writable = device?.sync.phase === "local" ? undefined : device?.sync.writable;
 
   const open = async (space: string) => {
     if (ledger?.space !== space) await openLedger(space);
@@ -95,7 +100,7 @@ export const OpenPage = () => {
           </div>
           <div>
             <h1 className="text-lg font-bold tracking-tight">Peanuts</h1>
-            <p className="text-sm text-ink-muted">Envelope budgeting, kept on this device.</p>
+            <p className="text-sm text-ink-muted">Envelope budgeting, encrypted on your devices.</p>
           </div>
         </div>
 
@@ -115,6 +120,11 @@ export const OpenPage = () => {
                   >
                     <FileText size={16} className="shrink-0 text-ink-muted" />
                     <span className="truncate text-sm font-semibold">{name || "Untitled"}</span>
+                    {writable && !writable.includes(space) && (
+                      <Badge title="The server doesn’t sync it to your other devices">
+                        Only on this device
+                      </Badge>
+                    )}
                   </button>
                   <Button
                     variant="ghost"
@@ -135,6 +145,8 @@ export const OpenPage = () => {
             </p>
           )}
         </div>
+
+        <SyncPanel />
 
         <div className="flex items-center gap-2 border-t border-line bg-ground/50 px-6 py-4">
           <Button onClick={() => setCreating(true)}>
@@ -161,7 +173,7 @@ export const OpenPage = () => {
       <CreateLedgerDialog open={creating} onOpenChange={setCreating} onCreate={create} />
     </main>
   );
-};
+});
 
 function CreateLedgerDialog({
   open,

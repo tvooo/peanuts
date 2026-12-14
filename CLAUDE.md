@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Peanuts is a personal finance web app for envelope budgeting. Runs entirely in the browser; ledgers are kept encrypted in IndexedDB (`docs/sync.md`).
+Peanuts is a personal finance web app for envelope budgeting. Ledgers are kept encrypted in IndexedDB, and synced end to end encrypted through a small Go server (`docs/sync.md`).
 
 **Tech Stack:** React 18 + TypeScript + Vite + MobX + React Router 7 + Radix UI + Tailwind CSS
 
@@ -15,7 +15,13 @@ npm start          # Preview production build
 npm test           # Vitest
 npm run typecheck
 npm run lint       # Biome
+npm run server     # Sync server on 127.0.0.1:8090 (server/dev.db); `npm run dev` proxies to it
+npm run server:cli -- people add Tim   # Its other commands, e.g. `codes Tim` for a pairing code
+npm run test:server   # Go tests
+npm run test:devices  # The server binary with several Node clients
 ```
+
+The server needs Go (`mise.toml`).
 
 ## Layout
 
@@ -23,6 +29,7 @@ npm workspaces; root scripts run the web app.
 
 - `apps/web`: the web app (`@peanuts/web`)
 - `packages/sync`: end-to-end encrypted cell sync (`@peanuts/sync`), as specified in `docs/sync.md`
+- `server/`: the sync server and its CLI (Go)
 - `vectors/`: language-neutral test cases for `docs/sync.md`
 - `samples/`: made-up ledgers from `scripts/sample-ledgers.ts`, used by tests
 - `scripts/`: data tools (YNAB import, anonymizing, samples)
@@ -45,6 +52,8 @@ Models in `apps/web/src/models/` extend `Model` base class with MobX decorators 
 ### Storage
 
 `app/device.ts` opens one `@peanuts/sync` client over IndexedDB for all ledgers, shared with other tabs. `App.tsx` shows one ledger, provided via `LedgerContext`. Ledger files are imported and exported on the open page (`models/ledgerFile.ts`).
+
+`app/sync.ts` syncs the device and holds pairing, the recovery key and enrolling for the UI (`features/sync/`); `models/identity.ts` has the identity steps the device tests share.
 
 ### Routes (`apps/web/src/App.tsx`)
 

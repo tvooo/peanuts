@@ -1,29 +1,52 @@
-import { type Client, IdbStorage, Tabs, webLock } from "@peanuts/sync";
+import { type Client, httpPost, IdbStorage, syncTransport, Tabs, webLock } from "@peanuts/sync";
 import { openSession, type Session } from "@/models/session";
+import { DeviceSync, type EnrollLink } from "./sync";
 
 const NAME = "peanuts";
 
 /** Cells decrypted or written since the snapshot, from which saving a new one pays off */
 const MANY = 5000;
 
-/** This device's ledgers, kept in IndexedDB and shared with other tabs */
+/** This device's ledgers, kept in IndexedDB, shared with other tabs and synced */
 export interface Device extends Session {
+  sync: DeviceSync;
   close(): void;
 }
 
-/** `onClosed` is called when another tab needs a newer database, or the browser closed it */
-export async function openDevice(onClosed: () => void): Promise<Device> {
+/**
+ * `onClosed` is called when another tab needs a newer database, or the browser closed it. `link`
+ * is an enrollment link the page opened with.
+ */
+export async function openDevice(onClosed: () => void, link?: EnrollLink): Promise<Device> {
   const storage = await IdbStorage.open(NAME, onClosed);
   const tabs = new Tabs(NAME);
+  const post = httpPost();
+  let sync: DeviceSync | undefined;
   try {
-    const session = await openSession(storage, { lock: webLock(NAME), onChange: tabs.changed });
+    const session = await openSession(storage, {
+      lock: webLock(NAME),
+      onChange: tabs.changed,
+      transport: syncTransport(post),
+      registerSpace: (id) => post("/spaces", { id }),
+      onEdit: () => sync?.edited(),
+      confirmDiscard: (spaces) => sync?.ask(spaces) ?? Promise.resolve(false),
+    });
     tabs.attach(session.client);
-    // Launch stands in for a sync attempt until devices sync (docs/sync.md §9.5)
+    // Generating at launch (docs/sync.md §9.5)
     await session.client.generate();
     await saveSnapshotIfMany(session.client);
+    const synced = new DeviceSync(session, {
+      name: NAME,
+      post,
+      link,
+      onSynced: () => void saveSnapshotIfMany(session.client),
+    });
+    sync = synced;
     return {
       ...session,
+      sync: synced,
       close() {
+        synced.stop();
         tabs.close();
         storage.close();
       },

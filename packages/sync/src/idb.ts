@@ -266,7 +266,9 @@ class RecordTx implements Tx {
   }
 
   async meta() {
-    return (await this.idb.objectStore("meta").get("meta")) as Meta;
+    const meta = (await this.idb.objectStore("meta").get("meta")) as Meta;
+    // Older stored meta lacks `register`
+    return { ...meta, register: meta.register ?? [] };
   }
 
   async setMeta(meta: Meta) {

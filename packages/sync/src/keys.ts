@@ -71,7 +71,7 @@ export function decodeKey(text: unknown): Uint8Array | undefined {
   }
 }
 
-function identityOf(privateKey: Uint8Array): Identity {
+export function identityOf(privateKey: Uint8Array): Identity {
   const publicKey = x25519.getPublicKey(privateKey);
   return { privateKey, publicKey, fingerprint: fingerprintOf(publicKey) };
 }
@@ -216,6 +216,17 @@ export class LedgerKeys implements KeyRing {
       if (bytes) return bytes;
     }
     return undefined;
+  }
+
+  /** Every key held for a space. */
+  held(space: string): Key[] {
+    const ids = new Set<string>();
+    for (const record of this.replica?.recordIds(space, "k") ?? []) ids.add(record.slice(2));
+    for (const [id, key] of this.byId) if (key.space === space) ids.add(id);
+    return [...ids].flatMap((id) => {
+      const bytes = this.get(id);
+      return bytes ? [{ id, bytes }] : [];
+    });
   }
 
   current(space: string) {

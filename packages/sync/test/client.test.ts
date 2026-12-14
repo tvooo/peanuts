@@ -29,6 +29,7 @@ const page = (request: SyncRequest, cells: Cell[] = []): SyncResponse => ({
   cursors: request.cursors,
   more: false,
 });
+const personal = { id: `s_${"9".repeat(32)}`, name: "", personal: true, access: "write" as const };
 const date = (value: string): Write[] => [{ space, record, field: "date", value }];
 const outbox = (storage: MemoryStorage) => storage.transaction((tx) => tx.outbox());
 const stored = (storage: MemoryStorage) => storage.transaction((tx) => tx.all());
@@ -41,7 +42,11 @@ function setup(
     status: 200,
     body: page(request),
   }),
-  options: { now?: () => number; generate?: () => Write[] } = {}
+  options: {
+    now?: () => number;
+    generate?: () => Write[];
+    registerSpace?: (space: string) => Promise<{ status: number; body: unknown }>;
+  } = {}
 ) {
   const storage = new MemoryStorage();
   const keys = new MemoryKeyRing();
@@ -52,6 +57,7 @@ function setup(
     keys,
     now: options.now ?? (() => 1000000),
     generate: options.generate,
+    registerSpace: options.registerSpace,
     transport: async (request) => {
       requests.push(request);
       return answer(request, client);
@@ -287,4 +293,86 @@ test("orderAt makes room with the fewest new keys", () => {
       1
     ).siblings
   ).toEqual([]);
+});
+
+test("spaces made here are registered before their cells are pushed", async () => {
+  const log: string[] = [];
+  const { client, storage } = setup(
+    async (request) => {
+      log.push(`sync ${request.push.length}`);
+      return { status: 200, body: page(request) };
+    },
+    {
+      registerSpace: async (id) => {
+        log.push(`register ${id}`);
+        return { status: 200, body: { id } };
+      },
+    }
+  );
+  // Before the first sync, every local space was made here
+  await client.set(date("2026-12-01"));
+  await client.sync();
+  expect(log).toEqual([`register ${space}`, "sync 1"]);
+  expect(await outbox(storage)).toEqual([]);
+  expect((await client.meta()).register).toEqual([]);
+});
+
+test("a taken space stays local, and its cells stay in the outbox", async () => {
+  const pushed: number[] = [];
+  const { client, storage } = setup(
+    async (request) => {
+      pushed.push(request.push.length);
+      return { status: 200, body: { ...page(request), spaces: [personal] } };
+    },
+    { registerSpace: async () => ({ status: 409, body: { error: "space_taken" } }) }
+  );
+  await client.set(date("2026-12-01"), { register: space });
+  expect(await client.sync()).toEqual({ ok: true });
+  expect(await client.sync()).toEqual({ ok: true });
+  expect(pushed).toEqual([1, 0]);
+  expect(await outbox(storage)).toHaveLength(1);
+  expect((await client.meta()).register).toEqual([]);
+});
+
+test("after the database changed, local spaces it doesn't list are registered", async () => {
+  let database = "d".repeat(32);
+  let known = true;
+  const registered: string[] = [];
+  const { client, storage } = setup(
+    async (request) => {
+      if (request.database && request.database !== database)
+        return { status: 409, body: { error: "database_changed", database } };
+      const body = { ...page(request), database };
+      return { status: 200, body: known ? body : { ...body, spaces: [personal] } };
+    },
+    {
+      registerSpace: async (id) => {
+        registered.push(id);
+        known = true;
+        return { status: 200, body: { id } };
+      },
+    }
+  );
+  await client.set(date("2026-12-01"));
+  await client.sync();
+  database = "e".repeat(32);
+  known = false;
+  expect(await client.sync()).toEqual({ ok: true });
+  expect(registered).toEqual([space, space]);
+  expect(await outbox(storage)).toEqual([]);
+});
+
+test("a failed registration is retried", async () => {
+  let up = false;
+  const { client } = setup(undefined, {
+    registerSpace: async (id) => {
+      if (!up) throw new Error("offline");
+      return { status: 200, body: { id } };
+    },
+  });
+  await client.set(date("2026-12-01"), { register: space });
+  expect(await client.sync()).toEqual({ ok: false, error: "network", retry: true });
+  up = true;
+  expect(await client.sync()).toEqual({ ok: true });
+  expect((await client.meta()).register).toEqual([]);
 });

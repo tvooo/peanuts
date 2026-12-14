@@ -4,10 +4,12 @@ import { CommandHost } from "@/app/CommandHost";
 import { CommandRegistry } from "@/app/commands";
 import { type Device, lastLedger, openDevice, saveSnapshotWhenHidden } from "@/app/device";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
+import type { EnrollLink } from "@/app/sync";
 import { notify } from "@/app/toast";
 import { Loading } from "@/components/Loading";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SyncDialogs } from "@/features/sync/SyncDialogs";
 import { toPlainDate } from "@/models/fields";
 import { Ledger } from "@/models/Ledger";
 import { ledgersIn } from "@/models/session";
@@ -50,7 +52,7 @@ function AppContent() {
 const painted = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
-export default function App() {
+export default function App({ link }: { link?: EnrollLink }) {
   const [device, setDevice] = useState<Device | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [loading, setLoading] = useState<string | null>("Loading…");
@@ -97,10 +99,12 @@ export default function App() {
     let opened: Device | null = null;
     (async () => {
       try {
-        const device = await openDevice(() =>
-          setProblem(
-            "Another tab updated Peanuts, or the browser closed its storage. Reload to go on."
-          )
+        const device = await openDevice(
+          () =>
+            setProblem(
+              "Another tab updated Peanuts, or the browser closed its storage. Reload to go on."
+            ),
+          link
         );
         if (cancelled) return device.close();
         opened = device;
@@ -124,10 +128,20 @@ export default function App() {
       ledgerRef.current = null;
       opened?.close();
     };
-  }, [show]);
+  }, [show, link]);
 
   useEffect(() => {
     if (!device) return;
+    void device.sync.start();
+    // Access to the shown ledger was lost (docs/sync.md §5)
+    const stopWatching = device.client.replica.subscribe((change) => {
+      const shown = ledgerRef.current;
+      if (!shown || !change.dropped.includes(shown.space)) return;
+      shown.dispose();
+      ledgerRef.current = null;
+      setLedger(null);
+      window.location.hash = "#/";
+    });
     const stopSaving = saveSnapshotWhenHidden(device.client);
     // A new day generates what became due (docs/sync.md §9.5)
     let today = toPlainDate(new Date());
@@ -139,6 +153,8 @@ export default function App() {
       void device.client.generate();
     }, 60_000);
     return () => {
+      device.sync.stop();
+      stopWatching();
       stopSaving();
       clearInterval(interval);
     };
@@ -158,6 +174,7 @@ export default function App() {
   return (
     <LedgerContext.Provider value={{ ledger, device, openLedger, busy }}>
       <AppContent />
+      <SyncDialogs />
       {loading && <Loading text={loading} overlay />}
     </LedgerContext.Provider>
   );

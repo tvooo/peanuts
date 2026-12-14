@@ -57,6 +57,7 @@ CREATE INDEX cells_by_space ON cells (space, seq);
 - A person has `write` or `none` access to a space. Revoking sets `none`; the row stays. Every person has one personal space; it holds their identity (§8), not a ledger.
 - A device token belongs to exactly one person and has that person's access.
 - A space's `name` is for the operator; a ledger's name is encrypted in its `ledger` record.
+- The CLI, `peanuts-server [-db file] <command>`: `serve`, `people`, `people add <name>` (which creates the personal space), `codes <person>`, `access <space> <person> write|none` (not for personal spaces), `devices`, `revoke <device>`, `backup <file>` and `restore <file>` (§6).
 
 ## 4. HTTP
 
@@ -114,7 +115,7 @@ Sharing a ledger is a CLI command (`access`). The app shows a ledger's space ID 
 
 ### `POST /codes`
 
-`{}` → `{"code":"ABCD-EFGH","expires":ms}`: a pairing code for the caller's own person, as the CLI prints. At most 5 unexpired codes per person, else `slow_down`.
+`{}` → `{"code":"ABCD-EFGH","expires":ms}`: a pairing code for the caller's own person, as the CLI prints.
 
 ### `GET /events`
 
@@ -124,19 +125,19 @@ Server-sent events. On connect and after each change: `data: {"space":"s_…","s
 
 `{"code":"ABCD-EFGH","device":"Tim's Mac","client":"web"}` (or `"native"`) → `{"database":"…","person":{"id":"…","name":"…"}}`.
 
-- A CLI command or `/codes` gives the code for a person: 8 Crockford base-32 characters, single use, valid 10 minutes. Case and hyphens are ignored. At most 10 attempts per minute across the server.
+- A CLI command or `/codes` gives the code for a person: 8 Crockford base-32 characters, single use, valid 10 minutes. At most 5 unexpired codes per person, else `slow_down`. Case and hyphens are ignored. At most 10 attempts per minute across the server.
 - The token is 32 random bytes in unpadded base64url, stored as SHA-256, and revoked by CLI.
 - `web`: cookie `__Host-peanuts`; `Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000`, renewed on each `/sync`.
 - `native`: the response also has `token`, sent as `Authorization: Bearer`.
-- Pairing again keeps local data and node. If the person differs, the client asks before discarding its local data.
+- Pairing again keeps local data and node. The first person a device pairs as owns its data. Paired as someone else, it doesn't sync, and offers to discard the data or to pair again.
 
 ## 5. Client sync
 
 - A user action writes its cells and their outbox entries in one transaction. The outbox holds cell keys and clocks in insertion order; a rewritten cell moves to the end.
-- A ledger created on this device is registered with `/spaces` before its cells are pushed.
+- A ledger created on this device is registered with `/spaces` before its cells are pushed. Before a device's first sync, every local ledger was created on it.
 - Sync sends up to 500 outbox cells, within the body limit, with the cursors, applies the page and stores its cursors in one transaction, and repeats until `more` is false and the outbox has no cells in spaces the last response listed as `write`.
 - After a 200, an outbox entry is removed if its clock still equals the pushed one and the response lists its space as `write`. A pulled cell that wins also removes its entry.
-- Sync on launch, on foreground, after edits, on an event, and on retry. One sync runs at a time; browser tabs use a Web Lock, and tell other tabs which cells changed.
+- Sync on launch, on foreground, after edits, on an event, when the network returns, and on retry. One sync runs at a time; browser tabs use a Web Lock, and tell other tabs which cells changed.
 
 ### `clock_ahead`
 
@@ -214,7 +215,7 @@ Each person has one X25519 keypair.
 | `recovery` | `seal(recoveryKey, "peanuts/identity|<space>|<publicKey>", private key)` |
 
 - A device creates an identity on first launch and keeps it, the private key under the device key, so local ledgers work unpaired.
-- On first sync, if the personal space has no `identity`, the device writes its own and syncs again. Once the server holds it, the device shows the recovery key and asks until the user confirms they stored it; it keeps the recovery key until then. If the personal space has another identity, the device enrolls (§8.5) and wraps its local ledgers' keys for that identity.
+- On first sync, if the personal space has no `identity`, the device writes its own and syncs again; one tab does this, holding the sync lock. Once the server holds it, the device shows the recovery key and asks until the user confirms they stored it; it keeps the recovery key under the device key until then. If the personal space has another identity, the device enrolls (§8.5), wraps its local ledgers' keys for that identity, and writes its `u_` record in them.
 
 ### 8.3 Ledger keys
 
@@ -258,7 +259,7 @@ Each ledger space has a record `u_<fingerprint>` per member:
 A new device needs the identity's private key, by one of:
 
 - **Recovery key:** pair, sync the personal space, enter the recovery key, unwrap `identity.recovery`.
-- **Link:** a paired device gets a code from `/codes` and makes a 256-bit secret. It writes `e_<first 32 hex digits of SHA-256(secret)>` in the personal space and shows `https://<host>/#enroll=<code>.<secret in base64url>` as a link and QR code. The fragment never reaches the server. The new device pairs with the code, syncs, unwraps `identity`, and writes `identity` `null`. The paired device writes `identity` `null` once `expires` has passed.
+- **Link:** a paired device gets a code from `/codes` and makes a 256-bit secret. It writes `e_<first 32 hex digits of SHA-256(secret)>` in the personal space, pushes it, and shows the app's address with `#enroll=<code>.<secret in base64url>` as a link and QR code. The fragment never reaches the server. The new device takes it out of the address, pairs with the code, syncs, unwraps `identity`, and writes `identity` `null`. The paired device writes `identity` `null` once `expires` has passed.
 
 | `e_` field | Value |
 |---|---|

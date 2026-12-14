@@ -16,6 +16,7 @@ import {
 } from "@peanuts/sync";
 import { INFLOW_ID } from "./Budget";
 import { type Fields, text, toPlainDate } from "./fields";
+import { settleIdentity } from "./identity";
 import { ledgerFileRecords } from "./ledgerFile";
 import { generateOccurrences } from "./repeats";
 
@@ -24,6 +25,7 @@ export interface Session {
   client: Client;
   keys: LedgerKeys;
   me: Identity;
+  storage: Storage;
 }
 
 /**
@@ -61,25 +63,31 @@ const unpaired: Transport = async () => {
 /** Loads what this device holds */
 export async function openSession(
   storage: Storage,
-  options: Partial<Pick<ClientOptions, "transport" | "lock" | "onChange" | "now">> & {
+  options: Partial<
+    Pick<
+      ClientOptions,
+      "transport" | "lock" | "onChange" | "now" | "registerSpace" | "onEdit" | "confirmDiscard"
+    >
+  > & {
     today?: () => string;
   } = {}
 ): Promise<Session> {
+  const { today = () => toPlainDate(new Date()), ...clientOptions } = options;
   const me = await deviceIdentity(storage);
   const keys = new LedgerKeys(me);
-  const today = options.today ?? (() => toPlainDate(new Date()));
+  const now = options.now ?? Date.now;
   const client = new Client({
+    ...clientOptions,
     storage,
     keys,
     transport: options.transport ?? unpaired,
-    lock: options.lock,
-    onChange: options.onChange,
-    now: options.now,
     generate: (replica) => generateOccurrences(replica, today()),
+    afterSync: () => settleIdentity(session, now()),
   });
+  const session: Session = { client, keys, me, storage };
   keys.watch(client.replica);
   await client.load();
-  return { client, keys, me };
+  return session;
 }
 
 /**
@@ -102,7 +110,7 @@ export async function createLedger(
   for (const [record, fields] of all)
     for (const [field, value] of Object.entries(fields))
       cells.push({ space, record, field, value });
-  await session.client.set(cells);
+  await session.client.set(cells, { register: space });
   return space;
 }
 
