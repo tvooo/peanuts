@@ -17,8 +17,12 @@ import {
 } from "@/components/ui/dialog";
 import { ledgersIn } from "@/models/session";
 import { useLedger } from "@/utils/useLedger";
+import { LinkedVerifyDialog } from "./PeopleDialogs";
 
-/** What syncing asks of the user wherever they are: storing the recovery key, and lost access */
+/**
+ * What syncing asks of the user wherever they are: storing the recovery key, lost access, and
+ * verifying a person whose link the page opened
+ */
 export const SyncDialogs = observer(function SyncDialogs() {
   const { device } = useLedger();
   if (!device) return null;
@@ -26,6 +30,7 @@ export const SyncDialogs = observer(function SyncDialogs() {
     <>
       <RecoveryKeyDialog device={device} />
       <LostAccessDialog device={device} />
+      <LinkedVerifyDialog device={device} />
     </>
   );
 });

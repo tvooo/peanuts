@@ -16,13 +16,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useLedger } from "@/utils/useLedger";
+import { FindPersonDialog, FingerprintDialog } from "./PeopleDialogs";
+import { QrCode } from "./QrCode";
 import { copy } from "./SyncDialogs";
 import { errorText, statusText } from "./status";
 
-type Open = "pair" | "enroll" | "add" | null;
+type Open = "pair" | "enroll" | "add" | "fingerprint" | "verify" | null;
 type Added = { link: string } | { error: string } | null;
 
-/** Syncing on the ledgers page: its state, and pairing, enrolling and adding devices */
+/** Syncing on the ledgers page: its state, pairing, enrolling and adding devices, and verifying */
 export const SyncPanel = observer(function SyncPanel() {
   const { device } = useLedger();
   const [open, setOpen] = useState<Open>(null);
@@ -62,7 +64,14 @@ export const SyncPanel = observer(function SyncPanel() {
   } else {
     const error = sync.phase === "stopped" || sync.phase === "offline" ? errorText(sync.error) : "";
     text = [`${statusText(sync)} as ${sync.paired?.name}.`, error].filter(Boolean).join(" ");
-    if (sync.identity === "mine") actions = <Button onClick={add}>Add a device…</Button>;
+    if (sync.identity === "mine")
+      actions = (
+        <>
+          <Button onClick={add}>Add a device…</Button>
+          <Button onClick={() => setOpen("fingerprint")}>Your fingerprint…</Button>
+          <Button onClick={() => setOpen("verify")}>Verify a person…</Button>
+        </>
+      );
   }
 
   return (
@@ -76,6 +85,8 @@ export const SyncPanel = observer(function SyncPanel() {
       <PairDialog sync={sync} open={open === "pair"} onClose={close} />
       <EnrollDialog sync={sync} open={open === "enroll"} onClose={close} />
       <AddDeviceDialog result={added} open={open === "add"} onClose={close} />
+      <FingerprintDialog device={device} open={open === "fingerprint"} onClose={close} />
+      <FindPersonDialog device={device} open={open === "verify"} onClose={close} />
     </div>
   );
 });
@@ -212,8 +223,8 @@ function AddDeviceDialog({ result, open, onClose }: Omit<DialogProps, "sync"> & 
         <DialogHeader>
           <DialogTitle>Add a device</DialogTitle>
           <DialogDescription>
-            Open this link on the new device within 10 minutes. It pairs the device and sets it up.
-            Anyone with the link can, so send it only to yourself.
+            Open this link on the new device within 10 minutes, or scan the code with its camera. It
+            pairs the device and sets it up. Anyone with the link can, so send it only to yourself.
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -221,6 +232,7 @@ function AddDeviceDialog({ result, open, onClose }: Omit<DialogProps, "sync"> & 
           {result && "error" in result && (
             <p className="text-sm text-issue-ink">{errorText(result.error)}</p>
           )}
+          {result && "link" in result && <QrCode text={result.link} className="mx-auto size-56" />}
           {result && "link" in result && (
             <div className="flex items-center gap-2">
               <Input readOnly value={result.link} onFocus={(e) => e.target.select()} />

@@ -1,4 +1,4 @@
-import { Download, FileText, PiggyBank, Plus, Upload } from "lucide-react";
+import { Download, FileText, Hourglass, PiggyBank, Plus, Upload, Users } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -17,11 +17,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MembersDialog } from "@/features/sync/MembersDialog";
 import { SyncPanel } from "@/features/sync/SyncPanel";
 import { Ledger } from "@/models/Ledger";
 import { exportLedgerFile } from "@/models/ledgerFile";
+import { waitingLedgers } from "@/models/members";
 import { createLedger, importLedger, ledgersIn } from "@/models/session";
 import { useLedger } from "@/utils/useLedger";
+import { useReplicaChanges } from "@/utils/useReplicaChanges";
 
 const ledgersOn = (device: Device | null) =>
   device
@@ -49,9 +52,21 @@ export const OpenPage = observer(function OpenPage() {
   const navigate = useNavigate();
   const ledgers = useLedgerList(device);
   const [creating, setCreating] = useState(false);
+  // The space whose members are shown
+  const [members, setMembers] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // Spaces the server syncs, once this device paired and synced
   const writable = device?.sync.phase === "local" ? undefined : device?.sync.writable;
+  useReplicaChanges(device);
+  const waiting =
+    device && writable && device.sync.identity === "mine" ? waitingLedgers(device, writable) : [];
+  const shown = members
+    ? {
+        space: members,
+        name: ledgers.find((l) => l.space === members)?.name,
+        unverified: waiting.find((w) => w.space === members)?.unverified,
+      }
+    : null;
 
   const open = async (space: string) => {
     if (ledger?.space !== space) await openLedger(space);
@@ -106,7 +121,7 @@ export const OpenPage = observer(function OpenPage() {
 
         <div className="flex flex-col gap-2 px-6 pb-6">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Ledgers</h2>
-          {ledgers.length > 0 ? (
+          {ledgers.length + waiting.length > 0 ? (
             <div className="-mx-3 flex flex-col">
               {ledgers.map(({ space, name }) => (
                 <div
@@ -126,6 +141,18 @@ export const OpenPage = observer(function OpenPage() {
                       </Badge>
                     )}
                   </button>
+                  {writable?.includes(space) && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      onClick={() => setMembers(space)}
+                      aria-label={`Members of ${name || "Untitled"}`}
+                      title="Members"
+                    >
+                      <Users />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -137,6 +164,22 @@ export const OpenPage = observer(function OpenPage() {
                     <Download />
                   </Button>
                 </div>
+              ))}
+              {waiting.map(({ space, unverified }) => (
+                <button
+                  key={space}
+                  type="button"
+                  onClick={() => setMembers(space)}
+                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-subtle"
+                >
+                  <Hourglass size={16} className="shrink-0 text-ink-muted" />
+                  <span className="truncate text-sm font-semibold text-ink-muted">
+                    Shared ledger
+                  </span>
+                  <Badge tone={unverified.length ? "issue" : "neutral"}>
+                    {unverified.length ? "Verify to read" : "Waiting for a key"}
+                  </Badge>
+                </button>
               ))}
             </div>
           ) : (
@@ -171,6 +214,7 @@ export const OpenPage = observer(function OpenPage() {
         </div>
       </div>
       <CreateLedgerDialog open={creating} onOpenChange={setCreating} onCreate={create} />
+      {device && <MembersDialog device={device} ledger={shown} onClose={() => setMembers(null)} />}
     </main>
   );
 });

@@ -1,4 +1,6 @@
 import {
+  decodeKey,
+  encodeKey,
   enrollLink,
   type LoopState,
   normalizeRecoveryCode,
@@ -6,6 +8,7 @@ import {
   type Phase,
   type Post,
   parseEnrollLink,
+  parseVerifyLink,
   requestCode,
   ServerEvents,
   type SpaceInfo,
@@ -27,19 +30,37 @@ import {
   pairDevice,
   pendingRecovery,
 } from "@/models/identity";
-import type { Session } from "@/models/session";
+import { notePersonal, type Session } from "@/models/session";
 
 export type SyncPhase = Phase | "local" | "wrong-person";
 
 /** The code and secret of an enrollment link (docs/sync.md §8.5) */
 export type EnrollLink = NonNullable<ReturnType<typeof parseEnrollLink>>;
 
-/** Takes an enrollment link out of the address, before the router reads it */
-export function takeEnrollLink(): EnrollLink | undefined {
-  const link = parseEnrollLink(location.hash);
-  if (link) history.replaceState(null, "", `${location.pathname}${location.search}`);
-  return link;
+/** Links the page opened with (docs/sync.md §8.4, §8.5) */
+export interface PageLinks {
+  enroll?: EnrollLink;
+  /** The public key of a verify link */
+  verify?: string;
 }
+
+/** Takes an enrollment or verify link out of the address, before the router reads it */
+export function takeLinks(): PageLinks {
+  const enroll = parseEnrollLink(location.hash);
+  const verify = parseVerifyLink(location.hash);
+  if (enroll || verify) history.replaceState(null, "", `${location.pathname}${location.search}`);
+  return { enroll, verify: verify && encodeKey(verify) };
+}
+
+/** The public key of a scanned or pasted verify link */
+export function verifyKeyOf(link: string): string | undefined {
+  const at = link.indexOf("#");
+  const publicKey = at >= 0 ? parseVerifyLink(link.slice(at).trim()) : undefined;
+  return publicKey && encodeKey(publicKey);
+}
+
+/** This app's address, for links to it */
+export const pageAddress = () => `${location.origin}${location.pathname}`;
 
 export function deviceName() {
   const ua = navigator.userAgent;
@@ -53,7 +74,7 @@ interface SyncOptions {
   /** Of the database, lock and channels */
   name: string;
   post: Post;
-  link?: EnrollLink;
+  links: PageLinks;
   /** A sync went through */
   onSynced?: () => void;
 }
@@ -78,6 +99,8 @@ export class DeviceSync {
   @observable accessor lost: SpaceInfo[] | undefined = undefined;
   /** The enrollment link this page opened with didn't work */
   @observable accessor linkFailed = false;
+  /** The public key of a person to verify, from a verify link or a scan */
+  @observable accessor verifying: string | undefined = undefined;
 
   private loop: SyncLoop;
   private events: ServerEvents;
@@ -85,6 +108,8 @@ export class DeviceSync {
   private cursors: Record<string, number> = {};
   private news = new Map<string, number>();
   private answer: ((discard: boolean) => void) | undefined;
+  /** Until it enrolled this device, or failed */
+  private enrollLink: EnrollLink | undefined;
   private linkPairing: Promise<string | null> | undefined;
   private stops: (() => void)[] = [];
 
@@ -92,6 +117,8 @@ export class DeviceSync {
     private session: Session,
     private options: SyncOptions
   ) {
+    this.verifying = options.links.verify;
+    this.enrollLink = options.links.enroll;
     this.loop = new SyncLoop({
       sync: () => this.attempt(),
       onState: (state) => void this.onState(state),
@@ -125,7 +152,7 @@ export class DeviceSync {
       () => channel.close()
     );
     await this.refresh();
-    const { link } = this.options;
+    const link = this.enrollLink;
     if (link && !this.paired) {
       // Its code works once
       this.linkPairing ??= this.pair(link.code, deviceName());
@@ -191,8 +218,14 @@ export class DeviceSync {
     // The new device must find it
     await this.loop.request();
     if (this.loop.state.phase !== "idle") return { error: this.loop.state.error ?? "network" };
-    const page = `${location.origin}${location.pathname}`;
-    return { link: enrollLink(page, answer.code, secret), expires: answer.expires };
+    return { link: enrollLink(pageAddress(), answer.code, secret), expires: answer.expires };
+  }
+
+  /** Asks to verify a person; false if `publicKey` isn't one */
+  @action
+  offerVerify(publicKey: string | undefined) {
+    this.verifying = publicKey && decodeKey(publicKey) ? publicKey : undefined;
+    return this.verifying !== undefined;
   }
 
   /** Discards the data of the person this device held, for the one it's paired as */
@@ -230,9 +263,9 @@ export class DeviceSync {
     if (state.phase !== "idle") return;
     this.catchUp();
     this.options.onSynced?.();
-    const { link } = this.options;
+    const link = this.enrollLink;
     if (link && this.identity === "other") {
-      this.options.link = undefined;
+      this.enrollLink = undefined;
       if (await enrollByLink(this.session, link.secret, Date.now())) this.reloadAll();
       else this.set({ linkFailed: true });
     }
@@ -255,6 +288,7 @@ export class DeviceSync {
 
   private async refresh() {
     const meta = await this.session.client.meta();
+    notePersonal(this.session, meta);
     this.cursors = meta.cursors;
     const recovery = await pendingRecovery(this.session);
     this.set({

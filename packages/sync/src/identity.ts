@@ -2,7 +2,16 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 import type { Write } from "./client";
-import { type Box, derive, encodeKey, type Identity, identityOf, openBox, sealBox } from "./keys";
+import {
+  type Box,
+  decodeKey,
+  derive,
+  encodeKey,
+  type Identity,
+  identityOf,
+  openBox,
+  sealBox,
+} from "./keys";
 import type { Replica } from "./replica";
 import { utf8 } from "./text";
 
@@ -123,6 +132,19 @@ export function parseEnrollLink(hash: string): { code: string; secret: Uint8Arra
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The link in a person's fingerprint QR code: another device that opens it offers to verify them
+ * (docs/sync.md §8.4).
+ */
+export const verifyLink = (page: string, publicKey: Uint8Array) =>
+  `${page}#verify=${encodeKey(publicKey)}`;
+
+/** The public key of a verify link's fragment. */
+export function parseVerifyLink(hash: string): Uint8Array | undefined {
+  const [, key] = /^#verify=([0-9A-Za-z_-]{43})$/.exec(hash) ?? [];
+  return key ? decodeKey(key) : undefined;
 }
 
 const deviceParams = (ad: string, iv: Uint8Array<ArrayBuffer>): AesGcmParams => ({

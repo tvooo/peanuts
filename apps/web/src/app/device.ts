@@ -1,6 +1,6 @@
 import { type Client, httpPost, IdbStorage, syncTransport, Tabs, webLock } from "@peanuts/sync";
 import { openSession, type Session } from "@/models/session";
-import { DeviceSync, type EnrollLink } from "./sync";
+import { DeviceSync, type PageLinks } from "./sync";
 
 const NAME = "peanuts";
 
@@ -14,10 +14,10 @@ export interface Device extends Session {
 }
 
 /**
- * `onClosed` is called when another tab needs a newer database, or the browser closed it. `link`
- * is an enrollment link the page opened with.
+ * `onClosed` is called when another tab needs a newer database, or the browser closed it. `links`
+ * are those the page opened with.
  */
-export async function openDevice(onClosed: () => void, link?: EnrollLink): Promise<Device> {
+export async function openDevice(onClosed: () => void, links: PageLinks = {}): Promise<Device> {
   const storage = await IdbStorage.open(NAME, onClosed);
   const tabs = new Tabs(NAME);
   const post = httpPost();
@@ -38,7 +38,7 @@ export async function openDevice(onClosed: () => void, link?: EnrollLink): Promi
     const synced = new DeviceSync(session, {
       name: NAME,
       post,
-      link,
+      links,
       onSynced: () => void saveSnapshotIfMany(session.client),
     });
     sync = synced;

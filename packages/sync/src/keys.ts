@@ -118,17 +118,26 @@ export async function unlockIdentity(
   }
 }
 
-const wrapAd = (space: string, keyId: string, from: string, to: string) =>
-  `peanuts/wrap|${space}|${keyId}|${from}|${to}`;
+/** A ledger key with what its wraps bind (§8.3) */
+export interface SpaceKey extends Key {
+  created: number;
+  /** Fingerprints of removed members, who never get this key or a later one */
+  excludes: string[];
+}
+
+type Bound = Omit<SpaceKey, "bytes">;
+
+const wrapAd = (space: string, key: Bound, from: string, to: string) =>
+  `peanuts/wrap|${space}|${key.id}|${key.created}|${key.excludes.join(",")}|${from}|${to}`;
 
 /** Wraps a ledger key for a member (§8.3). */
 export function wrapKey(
   space: string,
-  key: Key,
+  key: SpaceKey,
   me: Identity,
   to: { fingerprint: string; publicKey: Uint8Array }
 ): Wrap {
-  const ad = wrapAd(space, key.id, me.fingerprint, to.fingerprint);
+  const ad = wrapAd(space, key, me.fingerprint, to.fingerprint);
   const wrapping = derive(x25519.getSharedSecret(me.privateKey, to.publicKey), ad);
   return { from: me.fingerprint, ...sealBox(wrapping, ad, key.bytes) };
 }
@@ -136,40 +145,81 @@ export function wrapKey(
 /** A ledger key wrapped for `me` by the person with public key `from`. */
 export function unwrapKey(
   space: string,
-  keyId: string,
+  key: Bound,
   wrap: Wrap,
   me: Identity,
   from: Uint8Array
 ): Uint8Array | undefined {
-  const ad = wrapAd(space, keyId, wrap.from, me.fingerprint);
+  const ad = wrapAd(space, key, wrap.from, me.fingerprint);
   try {
     const wrapping = derive(x25519.getSharedSecret(me.privateKey, from), ad);
-    const key = openBox(wrapping, ad, wrap);
-    return key?.length === 32 ? key : undefined;
+    const bytes = openBox(wrapping, ad, wrap);
+    return bytes?.length === 32 ? bytes : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** A new ledger key, wrapped for its creator, with the creator's member record. */
+/** What a `k_` record says its wraps bind; undefined if malformed */
+function boundOf(replica: Replica, space: string, id: string): Bound | undefined {
+  const record = `k_${id}`;
+  const created = replica.value({ space, record, field: "created" });
+  const excludes = replica.value({ space, record, field: "excludes" }) ?? [];
+  if (typeof created !== "number" || !Number.isFinite(created)) return undefined;
+  if (!Array.isArray(excludes) || !excludes.every((f) => typeof f === "string")) return undefined;
+  return { id, created, excludes };
+}
+
+/** A new key for a space, wrapped for its creator, excluding removed members. */
+export function newSpaceKey(
+  space: string,
+  me: Identity,
+  created: number,
+  excludes: string[] = []
+): { key: SpaceKey; writes: Write[] } {
+  const key: SpaceKey = {
+    id: randomHex(16),
+    bytes: crypto.getRandomValues(new Uint8Array(32)),
+    created,
+    excludes: [...new Set(excludes)].sort(),
+  };
+  const k = `k_${key.id}`;
+  const writes: Write[] = [
+    { space, record: k, field: `to_${me.fingerprint}`, value: wrapKey(space, key, me, me) },
+    { space, record: k, field: "created", value: created },
+  ];
+  if (key.excludes.length)
+    writes.push({ space, record: k, field: "excludes", value: key.excludes });
+  return { key, writes };
+}
+
+/** A new ledger's first key, wrapped for its creator, with the creator's member record. */
 export function newLedgerKey(
   space: string,
   me: Identity,
   created: number
-): { key: Key; writes: Write[] } {
-  const key: Key = { id: randomHex(16), bytes: crypto.getRandomValues(new Uint8Array(32)) };
-  const k = `k_${key.id}`;
+): { key: SpaceKey; writes: Write[] } {
+  const { key, writes } = newSpaceKey(space, me, created);
   const u = `u_${me.fingerprint}`;
   return {
     key,
     writes: [
-      { space, record: k, field: `to_${me.fingerprint}`, value: wrapKey(space, key, me, me) },
-      { space, record: k, field: "created", value: created },
+      ...writes,
       { space, record: u, field: "publicKey", value: encodeKey(me.publicKey) },
       { space, record: u, field: "created", value: created },
     ],
   };
 }
+
+/** The key of a person's own space (docs/sync.md §8.2). */
+export const personalKey = (me: Identity): Key => ({
+  id: bytesToHex(sha256(utf8(`personal|${me.fingerprint}`))).slice(0, 32),
+  bytes: derive(me.privateKey, "peanuts/personal"),
+});
+
+/** In 8 groups of 4 digits. */
+export const formatFingerprint = (fingerprint: string) =>
+  fingerprint.match(/.{1,4}/g)?.join(" ") ?? fingerprint;
 
 const isWrap = (v: unknown): v is Wrap =>
   typeof v === "object" &&
@@ -178,98 +228,172 @@ const isWrap = (v: unknown): v is Wrap =>
   typeof (v as Wrap).nonce === "string" &&
   typeof (v as Wrap).box === "string";
 
+interface Held extends SpaceKey {
+  /** Who wrapped it for this identity */
+  from: string;
+}
+
 /**
- * Ledger keys from the `k_` records in a replica, unwrapped with an identity. A wrap counts if
- * it's from the identity itself or from a person `trusts` accepts.
+ * The keys an identity holds (docs/sync.md §8): the personal key, for the personal space only,
+ * and in other spaces the keys of their `k_` records wrapped for it by itself or by a verified
+ * person, with the `created` and `excludes` the wrap binds. A key becomes current only if it's
+ * from itself or from a member who isn't removed.
  */
 export class LedgerKeys implements KeyRing {
   private replica: Replica | undefined;
-  private byId = new Map<string, { space: string; created: number; bytes: Uint8Array }>();
+  private personal: string | undefined;
+  private readonly own: Key;
+  /** By space, then key ID */
+  private held = new Map<string, Map<string, Held>>();
   private currentBySpace = new Map<string, Key | null>();
 
-  constructor(
-    private me: Identity,
-    private trusts: (fingerprint: string) => boolean = () => false
-  ) {}
+  constructor(private me: Identity) {
+    this.own = personalKey(me);
+  }
 
   /** Reads keys from this replica from now on. */
   watch(replica: Replica) {
     this.replica = replica;
     replica.subscribe((change) => {
-      for (const s of change.dropped) this.currentBySpace.delete(s);
-      for (const c of change.cells)
-        if (c.record.startsWith("k_")) this.currentBySpace.delete(c.space);
+      for (const s of change.dropped) {
+        this.currentBySpace.delete(s);
+        this.held.delete(s);
+      }
+      for (const c of change.cells) {
+        if (c.record.startsWith("v_")) this.currentBySpace.clear();
+        else if (c.record.startsWith("k_") || c.record.startsWith("u_"))
+          this.currentBySpace.delete(c.space);
+      }
     });
   }
 
+  get personalSpace() {
+    return this.personal;
+  }
+
+  /** The person's own space, once a sync listed it. Returns whether it changed. */
+  setPersonal(space: string | undefined) {
+    if (space === this.personal) return false;
+    this.personal = space;
+    this.currentBySpace.clear();
+    return true;
+  }
+
   /** A key made on this device, before its records reach the replica. */
-  add(space: string, key: Key, created: number) {
-    this.byId.set(key.id, { space, created, bytes: key.bytes });
+  add(space: string, key: SpaceKey) {
+    this.inSpace(space).set(key.id, { ...key, from: this.me.fingerprint });
     this.currentBySpace.delete(space);
   }
 
-  get(id: string) {
-    const held = this.byId.get(id);
-    if (held) return held.bytes;
-    for (const space of this.replica?.spaceIds() ?? []) {
-      const bytes = this.unwrap(space, id);
-      if (bytes) return bytes;
+  get(id: string, space?: string) {
+    if (space === undefined) {
+      if (id === this.own.id && this.personal) return this.own.bytes;
+      for (const s of this.replica?.spaceIds() ?? []) {
+        const bytes = s !== this.personal && this.key(s, id)?.bytes;
+        if (bytes) return bytes;
+      }
+      return undefined;
     }
-    return undefined;
+    if (space === this.personal) return id === this.own.id ? this.own.bytes : undefined;
+    return this.key(space, id)?.bytes;
   }
 
-  /** Every key held for a space. */
-  held(space: string): Key[] {
-    const ids = new Set<string>();
+  /** Every ledger key held for a space. */
+  keysOf(space: string): SpaceKey[] {
+    if (space === this.personal) return [];
+    const ids = new Set(this.held.get(space)?.keys());
     for (const record of this.replica?.recordIds(space, "k") ?? []) ids.add(record.slice(2));
-    for (const [id, key] of this.byId) if (key.space === space) ids.add(id);
     return [...ids].flatMap((id) => {
-      const bytes = this.get(id);
-      return bytes ? [{ id, bytes }] : [];
+      const held = this.key(space, id);
+      return held
+        ? [{ id, bytes: held.bytes, created: held.created, excludes: held.excludes }]
+        : [];
     });
   }
 
   current(space: string) {
+    if (space === this.personal) return this.own;
     const cached = this.currentBySpace.get(space);
     if (cached !== undefined) return cached ?? undefined;
-    let best: { key: Key; created: number } | undefined;
-    const consider = (id: string, created: number, bytes: Uint8Array | undefined) => {
-      if (!bytes) return;
-      if (!best || created > best.created || (created === best.created && id > best.key.id))
-        best = { key: { id, bytes }, created };
-    };
-    for (const [id, held] of this.byId)
-      if (held.space === space) consider(id, held.created, held.bytes);
-    for (const record of this.replica?.recordIds(space, "k") ?? []) {
-      const id = record.slice(2);
-      const created = this.replica?.value({ space, record, field: "created" });
-      if (typeof created === "number") consider(id, created, this.get(id));
+    let best: Key | undefined;
+    for (const key of this.keysOf(space)) {
+      const from = this.key(space, key.id)?.from;
+      if (from && this.mayLead(space, from) && (!best || this.later(space, key, best))) best = key;
     }
-    this.currentBySpace.set(space, best?.key ?? null);
-    return best?.key;
+    this.currentBySpace.set(space, best ?? null);
+    return best;
   }
 
-  private unwrap(space: string, id: string): Uint8Array | undefined {
-    const replica = this.replica;
-    if (!replica || !isId("k", `k_${id}`)) return undefined;
-    const record = `k_${id}`;
-    const wrap = replica.value({ space, record, field: `to_${this.me.fingerprint}` });
-    if (!isWrap(wrap)) return undefined;
-    const from = this.publicKeyOf(space, wrap.from);
-    if (!from) return undefined;
-    const bytes = unwrapKey(space, id, wrap, this.me, from);
-    const created = replica.value({ space, record, field: "created" });
-    if (bytes)
-      this.byId.set(id, { space, created: typeof created === "number" ? created : 0, bytes });
-    return bytes;
+  /** The keys to wrap for other members: those held, up to the current one (docs/sync.md §8.3) */
+  toWrap(space: string): SpaceKey[] {
+    const current = this.current(space);
+    if (!current || space === this.personal) return [];
+    return this.keysOf(space).filter((key) => !this.later(space, key, current));
   }
 
-  private publicKeyOf(space: string, fingerprint: string): Uint8Array | undefined {
-    if (fingerprint === this.me.fingerprint) return this.me.publicKey;
-    if (!this.trusts(fingerprint)) return undefined;
+  /** The greatest `created` of the keys held for a space */
+  latest(space: string): number | undefined {
+    const created = this.keysOf(space).map((key) => key.created);
+    return created.length ? Math.max(...created) : undefined;
+  }
+
+  /** A verified person's public key, from their `v_` record in the personal space (§8.4). */
+  verifiedKey(fingerprint: string): Uint8Array | undefined {
+    if (!this.personal) return undefined;
+    const record = `v_${fingerprint}`;
     const key = decodeKey(
-      this.replica?.value({ space, record: `u_${fingerprint}`, field: "publicKey" })
+      this.replica?.value({ space: this.personal, record, field: "publicKey" })
     );
     return key && fingerprintOf(key) === fingerprint ? key : undefined;
+  }
+
+  /** Whether a member was removed: their `u_` record says so, or a key held excludes them. */
+  removed(space: string, fingerprint: string) {
+    const removed = this.replica?.value({ space, record: `u_${fingerprint}`, field: "removed" });
+    if (typeof removed === "number") return true;
+    return this.keysOf(space).some((key) => key.excludes.includes(fingerprint));
+  }
+
+  /** Whether `a` comes after `b` in (created, key ID) */
+  private later(space: string, a: Key, b: Key) {
+    const [ca, cb] = [this.created(space, a.id), this.created(space, b.id)];
+    return ca > cb || (ca === cb && a.id > b.id);
+  }
+
+  private created(space: string, id: string) {
+    return this.key(space, id)?.created ?? 0;
+  }
+
+  private mayLead(space: string, from: string) {
+    return (
+      from === this.me.fingerprint ||
+      (this.verifiedKey(from) !== undefined && !this.removed(space, from))
+    );
+  }
+
+  private inSpace(space: string) {
+    const keys = this.held.get(space) ?? new Map<string, Held>();
+    this.held.set(space, keys);
+    return keys;
+  }
+
+  private key(space: string, id: string): Held | undefined {
+    return this.held.get(space)?.get(id) ?? this.unwrap(space, id);
+  }
+
+  private unwrap(space: string, id: string): Held | undefined {
+    const replica = this.replica;
+    const record = `k_${id}`;
+    if (!replica || space === this.personal || !isId("k", record)) return undefined;
+    const wrap = replica.value({ space, record, field: `to_${this.me.fingerprint}` });
+    const bound = boundOf(replica, space, id);
+    if (!isWrap(wrap) || !bound) return undefined;
+    const from =
+      wrap.from === this.me.fingerprint ? this.me.publicKey : this.verifiedKey(wrap.from);
+    const bytes = from && unwrapKey(space, bound, wrap, this.me, from);
+    if (!bytes) return undefined;
+    const held = { ...bound, bytes, from: wrap.from };
+    this.inSpace(space).set(id, held);
+    return held;
   }
 }

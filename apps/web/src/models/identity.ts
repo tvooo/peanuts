@@ -20,6 +20,7 @@ import {
   type Write,
   wrapKey,
 } from "@peanuts/sync";
+import { memberWrites } from "./members";
 import type { Session } from "./session";
 
 /** The person's own space, once a sync listed it */
@@ -44,8 +45,8 @@ const recoveryAd = (me: Identity) => `peanuts/recovery|${encodeKey(me.publicKey)
 
 /**
  * Runs after each sync, holding the sync lock: writes this device's identity if the personal
- * space has none, keeping the recovery key until the user stored it, and nulls expired
- * enrollments. Returns whether it wrote.
+ * space has none, keeping the recovery key until the user stored it. With the identity, nulls
+ * expired enrollments, and writes member records and key wraps. Returns whether it wrote.
  */
 export async function settleIdentity(session: Session, now: number): Promise<boolean> {
   const { client, storage, me } = session;
@@ -61,9 +62,12 @@ export async function settleIdentity(session: Session, now: number): Promise<boo
     return true;
   }
   if (identityStatus(session, meta) !== "mine") return false;
-  const expired = expiredEnrollments(client.replica, space, now);
-  if (expired.length) await client.set(expired);
-  return expired.length > 0;
+  const writes = [
+    ...expiredEnrollments(client.replica, space, now),
+    ...memberWrites(session, meta, now),
+  ];
+  if (writes.length) await client.set(writes);
+  return writes.length > 0;
 }
 
 /** The recovery key to show until the user confirms they stored it, once the server holds it */
@@ -83,28 +87,37 @@ export const confirmRecovery = (storage: Storage) =>
 
 /**
  * Takes the person's identity on this device (docs/sync.md §8.5): wraps the keys of local
- * ledgers for it, then keeps it under the device key. Open the session again after.
+ * ledgers for it and removes the device's own identity from them, then keeps it under the
+ * device key. Open the session again after.
  */
 export async function enroll(session: Session, identity: Identity, now: number) {
-  const { client, keys, storage } = session;
+  const { client, keys, storage, me } = session;
   const { replica } = client;
   const personal = personalSpace(await client.meta());
   const writes: Write[] = [];
   for (const space of replica.spaceIds()) {
     if (space === personal) continue;
-    const held = keys.held(space);
+    const held = keys.keysOf(space);
     for (const key of held) {
       const record = `k_${key.id}`;
       const field = `to_${identity.fingerprint}`;
       if (!replica.get({ space, record, field }))
         writes.push({ space, record, field, value: wrapKey(space, key, identity, identity) });
     }
+    if (!held.length) continue;
     const member = `u_${identity.fingerprint}`;
-    if (held.length && !replica.has(space, member))
+    if (!replica.has(space, member))
       writes.push(
         { space, record: member, field: "publicKey", value: encodeKey(identity.publicKey) },
         { space, record: member, field: "created", value: now }
       );
+    // Nobody holds its private key, so the ledger key stays
+    const old = `u_${me.fingerprint}`;
+    const retire =
+      me.fingerprint !== identity.fingerprint &&
+      replica.has(space, old) &&
+      !keys.removed(space, me.fingerprint);
+    if (retire) writes.push({ space, record: old, field: "removed", value: now });
   }
   if (writes.length) await client.set(writes);
   const stored = await storeIdentity(await storage.deviceKey(), identity, now);

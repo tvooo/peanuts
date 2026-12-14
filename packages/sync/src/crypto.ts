@@ -12,8 +12,8 @@ export interface Key {
 export interface KeyRing {
   /** The key new values in a space are written with. */
   current(space: string): Key | undefined;
-  /** A held key, by ID. */
-  get(id: string): Uint8Array | undefined;
+  /** A held key, by ID; with `space`, only if it's a key of that space. */
+  get(id: string, space?: string): Uint8Array | undefined;
 }
 
 export const MAX_PLAINTEXT_BYTES = 49000;
@@ -44,7 +44,7 @@ export function seal(c: Cell, key: Key): string {
 /** The plaintext of a cell's wire value; undefined if it doesn't decrypt. */
 export function open(c: Cell, keys: KeyRing): string | undefined {
   const keyId = keyIdOf(c.value);
-  const key = keyId && keys.get(keyId);
+  const key = keyId && keys.get(keyId, c.space);
   if (!key) return undefined;
   try {
     const payload = base64urlnopad.decode(c.value.slice(36));
@@ -61,22 +61,25 @@ export const keyIdOf = (value: string): string | undefined =>
 
 /** Keys held in memory. Writers use the one with the greatest (created, ID) per space. */
 export class MemoryKeyRing implements KeyRing {
-  private byId = new Map<string, Uint8Array>();
-  private bySpace = new Map<string, { key: Key; created: number }>();
+  private bySpace = new Map<string, Map<string, Uint8Array>>();
+  private currentBySpace = new Map<string, { key: Key; created: number }>();
 
   add(space: string, key: Key, created = 0) {
-    this.byId.set(key.id, key.bytes);
-    const now = this.bySpace.get(space);
+    const keys = this.bySpace.get(space) ?? new Map<string, Uint8Array>();
+    this.bySpace.set(space, keys.set(key.id, key.bytes));
+    const now = this.currentBySpace.get(space);
     if (!now || created > now.created || (created === now.created && key.id > now.key.id))
-      this.bySpace.set(space, { key, created });
+      this.currentBySpace.set(space, { key, created });
   }
 
   current(space: string) {
-    return this.bySpace.get(space)?.key;
+    return this.currentBySpace.get(space)?.key;
   }
 
-  get(id: string) {
-    return this.byId.get(id);
+  get(id: string, space?: string) {
+    if (space !== undefined) return this.bySpace.get(space)?.get(id);
+    for (const keys of this.bySpace.values()) if (keys.has(id)) return keys.get(id);
+    return undefined;
   }
 }
 

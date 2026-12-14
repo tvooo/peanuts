@@ -12,9 +12,11 @@ import {
   openEnrollment,
   openForDevice,
   parseEnrollLink,
+  parseVerifyLink,
   Replica,
   recoverIdentity,
   sealForDevice,
+  verifyLink,
   type Write,
 } from "../src/index";
 
@@ -90,6 +92,14 @@ test("enrollment links carry the code and secret in the fragment", () => {
   expect(parseEnrollLink(url.hash)).toEqual({ code: "ABCD-EFGH", secret });
   expect(parseEnrollLink("#/budget")).toBeUndefined();
   expect(parseEnrollLink("#enroll=ABCD-EFGH.short")).toBeUndefined();
+});
+
+test("verify links carry the public key in the fragment", () => {
+  const { publicKey } = newIdentity();
+  const url = new URL(verifyLink("https://peanuts.example/", publicKey));
+  expect(parseVerifyLink(url.hash)).toEqual(publicKey);
+  expect(parseVerifyLink("#verify=short")).toBeUndefined();
+  expect(parseVerifyLink(url.hash.replace("verify", "enroll"))).toBeUndefined();
 });
 
 test("text sealed for the device opens with its key and associated data", async () => {

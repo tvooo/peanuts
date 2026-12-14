@@ -206,7 +206,7 @@ export class Client {
     });
     this.applied.add(change.version);
     this.unsavedCells += cells.length;
-    if (cells.some((c) => c?.record.startsWith("k_"))) this.rekey();
+    if (cells.some((c) => c && unlocks(c.record))) this.rekey();
   }
 
   /** Reads cells again that didn't decrypt, such as after a key arrived. */
@@ -269,7 +269,7 @@ export class Client {
   private reseal(c: Cell, hlc: string): Cell {
     if (isPlainRecord(c.record)) return { ...c, hlc };
     const id = keyIdOf(c.value);
-    const bytes = id && this.options.keys.get(id);
+    const bytes = id && this.options.keys.get(id, c.space);
     const text = open(c, this.options.keys);
     if (!id || !bytes || text === undefined) throw new Error(`can't re-encrypt ${keyOf(c)}`);
     return { ...c, hlc, value: seal({ ...c, hlc, value: text }, { id, bytes }) };
@@ -294,8 +294,8 @@ export class Client {
       for (const s of dropped) this.replica.dropSpace(s);
       for (const item of items) this.put(item);
     });
-    // Cells read before the key records that unlock them
-    if (items.some((i) => i.cell.record.startsWith("k_"))) this.rekey();
+    // Cells read before the records that unlock them
+    if (items.some((i) => unlocks(i.cell.record))) this.rekey();
     if (version === undefined) return;
     this.applied.add(version);
     this.unsavedCells += items.length;
@@ -558,6 +558,10 @@ export class Client {
     });
   }
 }
+
+/** Key, member and verification records: changing them may unlock cells (docs/sync.md §8). */
+const unlocks = (record: string) =>
+  record.startsWith("k_") || record.startsWith("u_") || record.startsWith("v_");
 
 export const writable = (meta: Meta) =>
   meta.spaces.filter((s) => s.access === "write").map((s) => s.id);

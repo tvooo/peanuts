@@ -9,6 +9,10 @@ import {
   newIdentity,
   newLedgerKey,
   newSpace,
+  newSpaceKey,
+  open,
+  personalKey,
+  seal,
   storeIdentity,
   unlockIdentity,
   unwrapKey,
@@ -31,17 +35,19 @@ test("a stored identity unlocks only with its device key", async () => {
   expect(await unlockIdentity(deviceKey, { ...stored, publicKey: "x" })).toBeUndefined();
 });
 
-test("a wrapped key opens only for its recipient, from its sender, in its space", () => {
+test("a wrapped key opens only for its recipient, from its sender, in its space, as dated", () => {
   const alice = newIdentity();
   const bob = newIdentity();
   const space = newSpace();
-  const { key } = newLedgerKey(space, alice, 1);
+  const { key } = newSpaceKey(space, alice, 1, [bob.fingerprint]);
   const wrap = wrapKey(space, key, alice, bob);
   expect(wrap.from).toBe(alice.fingerprint);
-  expect(unwrapKey(space, key.id, wrap, bob, alice.publicKey)).toEqual(key.bytes);
-  expect(unwrapKey(newSpace(), key.id, wrap, bob, alice.publicKey)).toBeUndefined();
-  expect(unwrapKey(space, key.id, wrap, alice, bob.publicKey)).toBeUndefined();
-  expect(unwrapKey(space, key.id, wrap, bob, newIdentity().publicKey)).toBeUndefined();
+  expect(unwrapKey(space, key, wrap, bob, alice.publicKey)).toEqual(key.bytes);
+  expect(unwrapKey(newSpace(), key, wrap, bob, alice.publicKey)).toBeUndefined();
+  expect(unwrapKey(space, key, wrap, alice, bob.publicKey)).toBeUndefined();
+  expect(unwrapKey(space, key, wrap, bob, newIdentity().publicKey)).toBeUndefined();
+  expect(unwrapKey(space, { ...key, created: 2 }, wrap, bob, alice.publicKey)).toBeUndefined();
+  expect(unwrapKey(space, { ...key, excludes: [] }, wrap, bob, alice.publicKey)).toBeUndefined();
   expect(fingerprintOf(alice.publicKey)).toMatch(/^[0-9a-f]{32}$/);
 });
 
@@ -52,7 +58,7 @@ async function ledger(me = newIdentity()) {
   keys.watch(client.replica);
   const space = newSpace();
   const { key, writes } = newLedgerKey(space, me, 5);
-  keys.add(space, key, 5);
+  keys.add(space, key);
   await client.set([...writes, { space, record: "ledger", field: "name", value: "Home" }]);
   return { me, keys, storage, client, space, key };
 }
@@ -79,25 +85,96 @@ test("writers use the greatest (created, ID) of the keys they hold", async () =>
   const earlier = newLedgerKey(space, me, 1);
   await client.set(earlier.writes);
   expect(keys.current(space)?.id).toBe(later.key.id);
-  expect(keys.get(key.id)).toEqual(key.bytes);
+  expect(keys.get(key.id, space)).toEqual(key.bytes);
 });
 
-test("a wrap from someone untrusted is ignored", async () => {
-  const { space, client, keys, key } = await ledger();
+test("a key whose `created` was changed doesn't open, so it can't become current", async () => {
+  const { me, keys, client, space, key, storage } = await ledger();
+  const later = newSpaceKey(space, me, 9);
+  await client.set(later.writes);
+  expect(keys.current(space)?.id).toBe(later.key.id);
+  // As a server would serve it, to make devices write with the old key
+  await client.set([{ space, record: `k_${key.id}`, field: "created", value: 99 }]);
+  expect(keys.current(space)?.id).toBe(later.key.id);
+  const fresh = new LedgerKeys(me);
+  const again = new Client({ storage, transport: offline, keys: fresh });
+  fresh.watch(again.replica);
+  await again.load();
+  expect(fresh.get(key.id, space)).toBeUndefined();
+  expect(fresh.current(space)?.id).toBe(later.key.id);
+});
+
+test("a wrap counts from a verified person, whose key leads unless they're removed", async () => {
+  const { space, client, keys, key, me } = await ledger();
   const stranger = newIdentity();
-  const me = newIdentity();
-  const theirs = newLedgerKey(space, stranger, 50);
-  const forMe = wrapKey(space, theirs.key, stranger, me);
+  const theirs = newSpaceKey(space, stranger, 50);
   await client.set([
     ...theirs.writes,
-    { space, record: `k_${theirs.key.id}`, field: `to_${me.fingerprint}`, value: forMe },
+    {
+      space,
+      record: `k_${theirs.key.id}`,
+      field: `to_${me.fingerprint}`,
+      value: wrapKey(space, theirs.key, stranger, me),
+    },
   ]);
-  const mine = new LedgerKeys(me);
-  mine.watch(client.replica);
-  expect(mine.get(theirs.key.id)).toBeUndefined();
-  const trusting = new LedgerKeys(me, (f) => f === stranger.fingerprint);
-  trusting.watch(client.replica);
-  expect(trusting.get(theirs.key.id)).toEqual(theirs.key.bytes);
-  // Not wrapped for the creator: they keep writing with their own
+  expect(keys.get(theirs.key.id, space)).toBeUndefined();
   expect(keys.current(space)?.id).toBe(key.id);
+
+  const personal = newSpace();
+  keys.setPersonal(personal);
+  const record = `v_${stranger.fingerprint}`;
+  await client.set([
+    { space: personal, record, field: "publicKey", value: encodeKey(stranger.publicKey) },
+  ]);
+  expect(keys.get(theirs.key.id, space)).toEqual(theirs.key.bytes);
+  expect(keys.current(space)?.id).toBe(theirs.key.id);
+
+  expect(keys.toWrap(space)).toHaveLength(2);
+
+  await client.set([{ space, record: `u_${stranger.fingerprint}`, field: "removed", value: 60 }]);
+  expect(keys.current(space)?.id).toBe(key.id);
+  expect(keys.get(theirs.key.id, space)).toEqual(theirs.key.bytes);
+  // Read, but not passed on: it's later than the current key
+  expect(keys.toWrap(space).map((k) => k.id)).toEqual([key.id]);
+  expect(keys.latest(space)).toBe(50);
+});
+
+test("a verification whose public key doesn't match its fingerprint counts for nothing", async () => {
+  const { space, client, keys, me } = await ledger();
+  const stranger = newIdentity();
+  const theirs = newSpaceKey(space, stranger, 50);
+  const personal = newSpace();
+  keys.setPersonal(personal);
+  await client.set([
+    ...theirs.writes,
+    {
+      space,
+      record: `k_${theirs.key.id}`,
+      field: `to_${me.fingerprint}`,
+      value: wrapKey(space, theirs.key, stranger, me),
+    },
+    {
+      space: personal,
+      record: `v_${stranger.fingerprint}`,
+      field: "publicKey",
+      value: encodeKey(newIdentity().publicKey),
+    },
+  ]);
+  expect(keys.verifiedKey(stranger.fingerprint)).toBeUndefined();
+  expect(keys.get(theirs.key.id, space)).toBeUndefined();
+});
+
+test("the personal space takes only the personal key, and keys only open their own space", async () => {
+  const { keys, key, space, me } = await ledger();
+  const personal = newSpace();
+  keys.setPersonal(personal);
+  expect(keys.current(personal)).toEqual(personalKey(me));
+  expect(personalKey(me).id).toMatch(/^[0-9a-f]{32}$/);
+  const hlc = "1796169600000-0000-aaaaaaaaaaaaaaaa";
+  const forged = { space: personal, record: "v_x", field: "name", value: '"Eve"', hlc };
+  expect(open({ ...forged, value: seal(forged, key) }, keys)).toBeUndefined();
+  const moved = { space: newSpace(), record: "ledger", field: "name", value: '"Home"', hlc };
+  expect(open({ ...moved, value: seal(moved, key) }, keys)).toBeUndefined();
+  const kept = { ...moved, space };
+  expect(open({ ...kept, value: seal(kept, key) }, keys)).toBe('"Home"');
 });

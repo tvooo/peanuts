@@ -162,7 +162,7 @@ Server time in step 3 is the offset wall time.
 
 ## 7. Encryption
 
-Every value is encrypted except in key records (§8): `identity`, `e_`, `u_` and `k_`. A ledger's cells use its current ledger key (§8.3); other personal-space cells use the personal key (§8.2).
+Every value is encrypted except in key records (§8): `identity`, `e_`, `u_` and `k_`. A ledger's cells use its current ledger key (§8.3); other personal-space cells use the personal key (§8.2). A key opens values only in its own space: a ledger key in the space whose `k_` record holds it, the personal key in the personal space.
 
 - **Cipher:** ChaCha20-Poly1305 (RFC 8439), 256-bit key, random 96-bit nonce per value.
 - **Associated data:** `peanuts/c1|<space>|<record>|<field>|<hlc>|<keyId>`. The server can't move a value to another cell or clock.
@@ -203,7 +203,7 @@ Decrypting every cell at launch takes about half a second for 80,000 cells, so e
 
 Each person has one X25519 keypair.
 
-- **Fingerprint:** the first 32 hex digits of SHA-256 of the public key. Shown as 8 groups of 4 digits and as a QR code.
+- **Fingerprint:** the first 32 hex digits of SHA-256 of the public key. Shown as 8 groups of 4 digits and as a QR code of the app's address with `#verify=<public key>` (§8.4).
 - **Recovery key:** 150 random bits as 30 Crockford base-32 characters, shown in 6 groups of 5. Input ignores case, spaces and hyphens, and reads `I` and `L` as `1`, `O` as `0`. `recoveryKey = HKDF(normalized characters, "peanuts/recovery")`.
 - **Personal key:** `HKDF(private key, "peanuts/personal")`, key ID the first 32 hex digits of SHA-256 of `personal|<fingerprint>`.
 - **Device key:** each device keeps the private key wrapped by a key that never leaves it: on the web a non-extractable AES-GCM `CryptoKey` in IndexedDB, on iOS a Keychain item. Unlocking unwraps it into memory at launch. The device key is made on first launch and also encrypts the snapshot (§7.1).
@@ -215,7 +215,7 @@ Each person has one X25519 keypair.
 | `recovery` | `seal(recoveryKey, "peanuts/identity|<space>|<publicKey>", private key)` |
 
 - A device creates an identity on first launch and keeps it, the private key under the device key, so local ledgers work unpaired.
-- On first sync, if the personal space has no `identity`, the device writes its own and syncs again; one tab does this, holding the sync lock. Once the server holds it, the device shows the recovery key and asks until the user confirms they stored it; it keeps the recovery key under the device key until then. If the personal space has another identity, the device enrolls (§8.5), wraps its local ledgers' keys for that identity, and writes its `u_` record in them.
+- On first sync, if the personal space has no `identity`, the device writes its own and syncs again; one tab does this, holding the sync lock. Once the server holds it, the device shows the recovery key and asks until the user confirms they stored it; it keeps the recovery key under the device key until then. If the personal space has another identity, the device enrolls (§8.5).
 
 ### 8.3 Ledger keys
 
@@ -224,13 +224,14 @@ A ledger has one or more 256-bit keys, each with a random key ID, in record `k_<
 | Field | Value |
 |---|---|
 | `created` | ms |
+| `excludes` | fingerprints of removed members, sorted; absent for none |
 | `to_<fingerprint>` | `{"from":"<fingerprint>","nonce":"…","box":"…"}`: the key wrapped for that member |
 
-- **Wrap:** `ad = "peanuts/wrap|<space>|<keyId>|<from>|<to>"`, `wrapKey = HKDF(X25519(sender private, recipient public), ad)`, then `seal(wrapKey, ad, ledger key)`. A recipient accepts a wrap only if `from` is itself or a verified person (§8.4).
-- **Current key:** writers use the key with the greatest (`created`, key ID) of those they hold. Readers keep every key.
+- **Wrap:** `ad = "peanuts/wrap|<space>|<keyId>|<created>|<excludes, comma-separated>|<from>|<to>"`, `wrapKey = HKDF(X25519(sender private, recipient public), ad)`, then `seal(wrapKey, ad, ledger key)`. A recipient accepts a wrap only if `from` is itself or a verified person (§8.4). A changed `created` or `excludes` makes the wraps fail to open, so the server can withhold a key but not re-date it or lift an exclusion.
+- **Current key:** writers use the key with the greatest (`created`, key ID) of those they hold wrapped by themselves or by a member who isn't removed. Readers keep every key.
 - Creating a ledger creates its first key, wraps it for the creator, and writes the creator's `u_` record, the `ledger` record and the inflow envelope.
-- After each sync, a device wraps every key it holds for every verified, non-removed member that lacks a wrap of it.
-- **Removing a member:** the operator sets their access to `none`; a remaining member's device writes `removed` on their `u_` record and creates a new key, which becomes current. The removed member keeps what they could read before.
+- After each sync, a device wraps the keys it holds, up to its current key in (`created`, key ID), for every verified, non-removed member that lacks a wrap of them. A device whose own `u_` record is removed wraps none. Keys later than the current one come only from removed members; passed on, they would become current for others.
+- **Removing a member:** the operator sets their access to `none`; a remaining member's device writes `removed` on their `u_` record and creates a new key, which becomes current: its `created` is later than every key the device holds, and its `excludes` lists the member and everyone those keys exclude. The removed member keeps what they could read before. Until the operator acts, they can still write, so the app tells the user to ask the operator.
 
 ### 8.4 Members and verification
 
@@ -242,9 +243,12 @@ Each ledger space has a record `u_<fingerprint>` per member:
 | `publicKey` | public key | none |
 | `removed` | ms or `null` | `null` |
 
-- A person who gets access to a ledger writes their `u_` record. They can read it once a member wraps a key for them.
+A member counts as removed if their `u_` record says so, or if a key the device holds excludes them; `removed: null` doesn't undo an exclusion.
+
+- A person who gets access to a ledger writes their `u_` record after the sync that lists the space. They can read it once a member they verified wraps a key for them; until then the app shows it as waiting, with its members.
 - Clients show a member by the name in the user's `v_` record for them, or by fingerprint.
-- **Verifying:** two people compare fingerprints in person, or one scans the other's QR code. The verifier's device writes `v_<fingerprint>` in the verifier's personal space, encrypted with the personal key, so the server can't add trust:
+- The app shows a ledger's space ID, for the operator's `access` command.
+- **Verifying:** two people compare fingerprints in person, or one scans the other's QR code. A device that opens the QR code's address takes the fragment out of it and shows the fingerprint to confirm. The verifier's device writes `v_<fingerprint>` in the verifier's personal space, encrypted with the personal key, so the server can't add trust:
 
 | `v_` field | Value |
 |---|---|
@@ -267,7 +271,7 @@ A new device needs the identity's private key, by one of:
 | `identity` | `seal(HKDF(secret, "peanuts/enroll"), "peanuts/enroll|<space>|<record>", private key)`, or `null` |
 | `expires` | ms, 10 minutes after `created` |
 
-The device then wraps the private key with its own device key.
+The device then wraps the keys of the ledgers it made before enrolling for the identity, writes the identity's `u_` record in them, and marks its former identity's `u_` record there `removed`, without a new key: no one holds the former identity's private key. Then it wraps the private key with its own device key.
 
 ### 8.6 Later: device lock
 

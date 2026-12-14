@@ -4,7 +4,7 @@ import { CommandHost } from "@/app/CommandHost";
 import { CommandRegistry } from "@/app/commands";
 import { type Device, lastLedger, openDevice, saveSnapshotWhenHidden } from "@/app/device";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
-import type { EnrollLink } from "@/app/sync";
+import type { PageLinks } from "@/app/sync";
 import { notify } from "@/app/toast";
 import { Loading } from "@/components/Loading";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ function AppContent() {
 const painted = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
-export default function App({ link }: { link?: EnrollLink }) {
+export default function App({ links }: { links: PageLinks }) {
   const [device, setDevice] = useState<Device | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [loading, setLoading] = useState<string | null>("Loading…");
@@ -104,7 +104,7 @@ export default function App({ link }: { link?: EnrollLink }) {
             setProblem(
               "Another tab updated Peanuts, or the browser closed its storage. Reload to go on."
             ),
-          link
+          links
         );
         if (cancelled) return device.close();
         opened = device;
@@ -128,7 +128,7 @@ export default function App({ link }: { link?: EnrollLink }) {
       ledgerRef.current = null;
       opened?.close();
     };
-  }, [show, link]);
+  }, [show, links]);
 
   useEffect(() => {
     if (!device) return;

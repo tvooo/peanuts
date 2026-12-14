@@ -3,6 +3,7 @@ import {
   type ClientOptions,
   type Identity,
   LedgerKeys,
+  type Meta,
   newIdentity,
   newLedgerKey,
   newSpace,
@@ -16,7 +17,7 @@ import {
 } from "@peanuts/sync";
 import { INFLOW_ID } from "./Budget";
 import { type Fields, text, toPlainDate } from "./fields";
-import { settleIdentity } from "./identity";
+import { personalSpace, settleIdentity } from "./identity";
 import { ledgerFileRecords } from "./ledgerFile";
 import { generateOccurrences } from "./repeats";
 
@@ -82,12 +83,21 @@ export async function openSession(
     keys,
     transport: options.transport ?? unpaired,
     generate: (replica) => generateOccurrences(replica, today()),
-    afterSync: () => settleIdentity(session, now()),
+    afterSync: async () => {
+      notePersonal(session, await client.meta());
+      return settleIdentity(session, now());
+    },
   });
   const session: Session = { client, keys, me, storage };
   keys.watch(client.replica);
+  keys.setPersonal(personalSpace(await client.meta()));
   await client.load();
   return session;
+}
+
+/** Gives the key ring the personal space, once a sync listed it */
+export function notePersonal(session: Session, meta: Meta) {
+  if (session.keys.setPersonal(personalSpace(meta))) session.client.rekey();
 }
 
 /**
@@ -102,7 +112,7 @@ export async function createLedger(
 ): Promise<string> {
   const space = newSpace();
   const { key, writes } = newLedgerKey(space, session.me, now);
-  session.keys.add(space, key, now);
+  session.keys.add(space, key);
   const all = new Map(records);
   if (!all.has("ledger")) all.set("ledger", name ? { name, created: now } : { created: now });
   if (!all.has(INFLOW_ID)) all.set(INFLOW_ID, { name: "To Be Budgeted", created: now });
