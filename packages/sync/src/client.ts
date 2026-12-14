@@ -559,9 +559,8 @@ export class Client {
   }
 }
 
-/** Key, member and verification records: changing them may unlock cells (docs/sync.md §8). */
-const unlocks = (record: string) =>
-  record.startsWith("k_") || record.startsWith("u_") || record.startsWith("v_");
+/** Key, member, verification and approval records: changing them may unlock cells (§8). */
+const unlocks = (record: string) => /^[kuvw]_/.test(record);
 
 export const writable = (meta: Meta) =>
   meta.spaces.filter((s) => s.access === "write").map((s) => s.id);

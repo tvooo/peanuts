@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  approvalRecord,
   Client,
   encodeKey,
   fingerprintOf,
@@ -104,7 +105,7 @@ test("a key whose `created` was changed doesn't open, so it can't become current
   expect(fresh.current(space)?.id).toBe(later.key.id);
 });
 
-test("a wrap counts from a verified person, whose key leads unless they're removed", async () => {
+test("a wrap counts from a verified person approved for the ledger, whose key leads unless they're removed", async () => {
   const { space, client, keys, key, me } = await ledger();
   const stranger = newIdentity();
   const theirs = newSpaceKey(space, stranger, 50);
@@ -126,6 +127,14 @@ test("a wrap counts from a verified person, whose key leads unless they're remov
   await client.set([
     { space: personal, record, field: "publicKey", value: encodeKey(stranger.publicKey) },
   ]);
+  expect(keys.get(theirs.key.id, space)).toBeUndefined();
+  // Approved for another ledger only
+  const elsewhere = approvalRecord(newSpace(), stranger.fingerprint);
+  await client.set([{ space: personal, record: elsewhere, field: "created", value: 1 }]);
+  expect(keys.get(theirs.key.id, space)).toBeUndefined();
+
+  const approval = approvalRecord(space, stranger.fingerprint);
+  await client.set([{ space: personal, record: approval, field: "created", value: 1 }]);
   expect(keys.get(theirs.key.id, space)).toEqual(theirs.key.bytes);
   expect(keys.current(space)?.id).toBe(theirs.key.id);
 
@@ -158,6 +167,12 @@ test("a verification whose public key doesn't match its fingerprint counts for n
       record: `v_${stranger.fingerprint}`,
       field: "publicKey",
       value: encodeKey(newIdentity().publicKey),
+    },
+    {
+      space: personal,
+      record: approvalRecord(space, stranger.fingerprint),
+      field: "created",
+      value: 1,
     },
   ]);
   expect(keys.verifiedKey(stranger.fingerprint)).toBeUndefined();

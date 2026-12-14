@@ -4,7 +4,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
-import { isId, randomHex } from "./cell";
+import { derivedId, isId, randomHex } from "./cell";
 import type { Write } from "./client";
 import type { Key, KeyRing } from "./crypto";
 import type { Replica } from "./replica";
@@ -217,6 +217,13 @@ export const personalKey = (me: Identity): Key => ({
   bytes: derive(me.privateKey, "peanuts/personal"),
 });
 
+/**
+ * The record in a person's own space approving a member of a ledger: their devices exchange the
+ * ledger's keys with that member (docs/sync.md §8.4).
+ */
+export const approvalRecord = (space: string, fingerprint: string) =>
+  derivedId("w", `approve|${space}|${fingerprint}`);
+
 /** In 8 groups of 4 digits. */
 export const formatFingerprint = (fingerprint: string) =>
   fingerprint.match(/.{1,4}/g)?.join(" ") ?? fingerprint;
@@ -236,8 +243,8 @@ interface Held extends SpaceKey {
 /**
  * The keys an identity holds (docs/sync.md §8): the personal key, for the personal space only,
  * and in other spaces the keys of their `k_` records wrapped for it by itself or by a verified
- * person, with the `created` and `excludes` the wrap binds. A key becomes current only if it's
- * from itself or from a member who isn't removed.
+ * member its person approved for that space, with the `created` and `excludes` the wrap binds.
+ * A key becomes current only if it's from itself or from such a member who isn't removed.
  */
 export class LedgerKeys implements KeyRing {
   private replica: Replica | undefined;
@@ -260,7 +267,7 @@ export class LedgerKeys implements KeyRing {
         this.held.delete(s);
       }
       for (const c of change.cells) {
-        if (c.record.startsWith("v_")) this.currentBySpace.clear();
+        if (c.record.startsWith("v_") || c.record.startsWith("w_")) this.currentBySpace.clear();
         else if (c.record.startsWith("k_") || c.record.startsWith("u_"))
           this.currentBySpace.delete(c.space);
       }
@@ -331,6 +338,15 @@ export class LedgerKeys implements KeyRing {
     return this.keysOf(space).filter((key) => !this.later(space, key, current));
   }
 
+  /** Whether this identity's person approved a member of a space, by a `w_` record (§8.4) */
+  approved(space: string, fingerprint: string) {
+    if (fingerprint === this.me.fingerprint) return true;
+    if (!this.personal) return false;
+    const record = approvalRecord(space, fingerprint);
+    // Readable only if written with the personal key
+    return this.replica?.value({ space: this.personal, record, field: "created" }) !== undefined;
+  }
+
   /** The greatest `created` of the keys held for a space */
   latest(space: string): number | undefined {
     const created = this.keysOf(space).map((key) => key.created);
@@ -365,10 +381,7 @@ export class LedgerKeys implements KeyRing {
   }
 
   private mayLead(space: string, from: string) {
-    return (
-      from === this.me.fingerprint ||
-      (this.verifiedKey(from) !== undefined && !this.removed(space, from))
-    );
+    return from === this.me.fingerprint || !this.removed(space, from);
   }
 
   private inSpace(space: string) {
@@ -389,7 +402,11 @@ export class LedgerKeys implements KeyRing {
     const bound = boundOf(replica, space, id);
     if (!isWrap(wrap) || !bound) return undefined;
     const from =
-      wrap.from === this.me.fingerprint ? this.me.publicKey : this.verifiedKey(wrap.from);
+      wrap.from === this.me.fingerprint
+        ? this.me.publicKey
+        : this.approved(space, wrap.from)
+          ? this.verifiedKey(wrap.from)
+          : undefined;
     const bytes = from && unwrapKey(space, bound, wrap, this.me, from);
     if (!bytes) return undefined;
     const held = { ...bound, bytes, from: wrap.from };

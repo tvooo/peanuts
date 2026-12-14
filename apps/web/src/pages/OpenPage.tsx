@@ -1,3 +1,4 @@
+import { formatFingerprint } from "@peanuts/sync";
 import { Download, FileText, Hourglass, PiggyBank, Plus, Upload, Users } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +22,7 @@ import { MembersDialog } from "@/features/sync/MembersDialog";
 import { SyncPanel } from "@/features/sync/SyncPanel";
 import { Ledger } from "@/models/Ledger";
 import { exportLedgerFile } from "@/models/ledgerFile";
-import { waitingLedgers } from "@/models/members";
+import { approve, nameOf, waitingLedgers } from "@/models/members";
 import { createLedger, importLedger, ledgersIn } from "@/models/session";
 import { useLedger } from "@/utils/useLedger";
 import { useReplicaChanges } from "@/utils/useReplicaChanges";
@@ -61,12 +62,14 @@ export const OpenPage = observer(function OpenPage() {
   const waiting =
     device && writable && device.sync.identity === "mine" ? waitingLedgers(device, writable) : [];
   const shown = members
-    ? {
-        space: members,
-        name: ledgers.find((l) => l.space === members)?.name,
-        unverified: waiting.find((w) => w.space === members)?.unverified,
-      }
+    ? { space: members, name: ledgers.find((l) => l.space === members)?.name }
     : null;
+  const nameFor = (fingerprint: string) =>
+    (device && nameOf(device, fingerprint)) ?? formatFingerprint(fingerprint).slice(0, 9);
+  /** Joins a ledger shared by verified members: never on its own (docs/sync.md §8.4) */
+  const accept = (space: string, from: string[]) => {
+    if (device) for (const f of from) void approve(device, space, f, Date.now());
+  };
 
   const open = async (space: string) => {
     if (ledger?.space !== space) await openLedger(space);
@@ -165,21 +168,34 @@ export const OpenPage = observer(function OpenPage() {
                   </Button>
                 </div>
               ))}
-              {waiting.map(({ space, unverified }) => (
-                <button
+              {waiting.map(({ space, offers, unverified }) => (
+                <div
                   key={space}
-                  type="button"
-                  onClick={() => setMembers(space)}
-                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-subtle"
+                  className="flex items-center rounded-lg transition-colors hover:bg-subtle"
                 >
-                  <Hourglass size={16} className="shrink-0 text-ink-muted" />
-                  <span className="truncate text-sm font-semibold text-ink-muted">
-                    Shared ledger
-                  </span>
-                  <Badge tone={unverified.length ? "issue" : "neutral"}>
-                    {unverified.length ? "Verify to read" : "Waiting for a key"}
-                  </Badge>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setMembers(space)}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left"
+                  >
+                    <Hourglass size={16} className="shrink-0 text-ink-muted" />
+                    <span className="truncate text-sm font-semibold text-ink-muted">
+                      {offers.length
+                        ? `${offers.map(nameFor).join(", ")} shared this ledger`
+                        : "Shared ledger"}
+                    </span>
+                    {!offers.length && (
+                      <Badge tone={unverified.length ? "issue" : "neutral"}>
+                        {unverified.length ? "Verify to read" : "Waiting for a key"}
+                      </Badge>
+                    )}
+                  </button>
+                  {offers.length > 0 && (
+                    <Button size="sm" className="mr-2" onClick={() => accept(space, offers)}>
+                      Accept
+                    </Button>
+                  )}
+                </div>
               ))}
             </div>
           ) : (

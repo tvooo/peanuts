@@ -1,6 +1,6 @@
 import { encodeKey, formatFingerprint } from "@peanuts/sync";
 import { Copy } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Device } from "@/app/device";
 import { notify } from "@/app/toast";
 import { Field } from "@/components/Field";
@@ -16,7 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { type Member, membersOf, removeMember } from "@/models/members";
+import { approve, type Member, membersOf, removeMember } from "@/models/members";
 import { useReplicaChanges } from "@/utils/useReplicaChanges";
 import { VerifyDialog } from "./PeopleDialogs";
 import { copy } from "./SyncDialogs";
@@ -25,14 +25,15 @@ export interface MembersOf {
   space: string;
   /** Undefined while the ledger waits for a key */
   name?: string;
-  /** People who gave this person a key, but whom they haven't verified */
-  unverified?: string[];
 }
 
 /** By the user's name for them; undefined for members shown by fingerprint */
 const nameFor = (m: Member) => (m.me ? "You" : m.name);
 
-/** A ledger's members and space ID: verifying and removing members (docs/sync.md §8.3, §8.4) */
+/**
+ * A ledger's members and space ID: verifying members, giving them its key or accepting theirs,
+ * and removing them (docs/sync.md §8.3, §8.4)
+ */
 export function MembersDialog({
   device,
   ledger,
@@ -51,6 +52,26 @@ export function MembersDialog({
   const removed = members.some((m) => m.me && m.removed);
   const waiting = ledger !== null && ledger.name === undefined;
 
+  /** What a member's row says, and what the user can do */
+  const stateOf = (m: Member): { badge?: string; action?: ReactNode } => {
+    if (m.me || m.removed) return {};
+    const button = (label: string, onClick: () => void) => (
+      <Button size="sm" onClick={onClick}>
+        {label}
+      </Button>
+    );
+    const verify = (label: string) => button(label, () => setVerifying(encodeKey(m.publicKey)));
+    const approveThem = (label: string) =>
+      button(label, () => void approve(device, space, m.fingerprint, Date.now()));
+    if (!m.verified)
+      return { badge: m.offers ? "Verify to read" : "Not verified", action: verify("Verify…") };
+    if (waiting && m.offers)
+      return { badge: "Shared a key with you", action: approveThem("Accept") };
+    if (!waiting && !removed && !m.approved)
+      return { badge: m.hasKey ? undefined : "Waiting for a key", action: approveThem("Give key") };
+    return { action: verify("Rename…") };
+  };
+
   return (
     <Dialog open={ledger !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
@@ -60,8 +81,8 @@ export function MembersDialog({
           </DialogTitle>
           <DialogDescription>
             {waiting
-              ? "It was shared with you. You can read it once a member you verified gives you its key."
-              : "Members you verified get its key from this device when it syncs."}
+              ? "It was shared with you. Accept it from a member you verified, if you expect them to share a ledger with you."
+              : "Verify members, then give them the key. They get it when this device syncs."}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -71,40 +92,32 @@ export function MembersDialog({
             </p>
           )}
           <ul className="-my-2 flex flex-col divide-y divide-line">
-            {members.map((m) => (
-              <li key={m.fingerprint} className="flex items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                    {nameFor(m) ?? (
-                      <span className="font-mono">{formatFingerprint(m.fingerprint)}</span>
-                    )}
-                    {m.removed && <Badge>Removed</Badge>}
-                    {!m.verified && (
-                      <Badge tone="issue">
-                        {ledger?.unverified?.includes(m.fingerprint)
-                          ? "Verify to read"
-                          : "Not verified"}
-                      </Badge>
+            {members
+              .map((m) => ({ m, state: stateOf(m) }))
+              .map(({ m, state }) => (
+                <li key={m.fingerprint} className="flex items-center gap-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                      {nameFor(m) ?? (
+                        <span className="font-mono">{formatFingerprint(m.fingerprint)}</span>
+                      )}
+                      {m.removed && <Badge>Removed</Badge>}
+                      {state.badge && <Badge tone="issue">{state.badge}</Badge>}
+                    </div>
+                    {nameFor(m) && (
+                      <div className="font-mono text-xs text-ink-muted">
+                        {formatFingerprint(m.fingerprint)}
+                      </div>
                     )}
                   </div>
-                  {nameFor(m) && (
-                    <div className="font-mono text-xs text-ink-muted">
-                      {formatFingerprint(m.fingerprint)}
-                    </div>
+                  {state.action}
+                  {!m.me && !m.removed && !removed && !waiting && (
+                    <Button size="sm" variant="ghost" onClick={() => setRemoving(m)}>
+                      Remove…
+                    </Button>
                   )}
-                </div>
-                {!m.me && (
-                  <Button size="sm" onClick={() => setVerifying(encodeKey(m.publicKey))}>
-                    {m.verified ? "Rename…" : "Verify…"}
-                  </Button>
-                )}
-                {!m.me && !m.removed && !removed && !waiting && (
-                  <Button size="sm" variant="ghost" onClick={() => setRemoving(m)}>
-                    Remove…
-                  </Button>
-                )}
-              </li>
-            ))}
+                </li>
+              ))}
           </ul>
           <Field
             label="Space ID"

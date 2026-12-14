@@ -227,11 +227,12 @@ A ledger has one or more 256-bit keys, each with a random key ID, in record `k_<
 | `excludes` | fingerprints of removed members, sorted; absent for none |
 | `to_<fingerprint>` | `{"from":"<fingerprint>","nonce":"…","box":"…"}`: the key wrapped for that member |
 
-- **Wrap:** `ad = "peanuts/wrap|<space>|<keyId>|<created>|<excludes, comma-separated>|<from>|<to>"`, `wrapKey = HKDF(X25519(sender private, recipient public), ad)`, then `seal(wrapKey, ad, ledger key)`. A recipient accepts a wrap only if `from` is itself or a verified person (§8.4). A changed `created` or `excludes` makes the wraps fail to open, so the server can withhold a key but not re-date it or lift an exclusion.
-- **Current key:** writers use the key with the greatest (`created`, key ID) of those they hold wrapped by themselves or by a member who isn't removed. Readers keep every key.
+- **Wrap:** `ad = "peanuts/wrap|<space>|<keyId>|<created>|<excludes, comma-separated>|<from>|<to>"`, `wrapKey = HKDF(X25519(sender private, recipient public), ad)`, then `seal(wrapKey, ad, ledger key)`. A recipient accepts a wrap only if `from` is itself, or a verified member its person approved for the ledger (§8.4). A changed `created` or `excludes` makes the wraps fail to open, so the server can withhold a key but not re-date it or lift an exclusion.
+- **Current key:** writers use the key with the greatest (`created`, key ID) of those they hold wrapped by themselves or by an approved member who isn't removed. Readers keep every key, also those from members removed since.
 - Creating a ledger creates its first key, wraps it for the creator, and writes the creator's `u_` record, the `ledger` record and the inflow envelope.
-- After each sync, a device wraps the keys it holds, up to its current key in (`created`, key ID), for every verified, non-removed member that lacks a wrap of them. A device whose own `u_` record is removed wraps none. Keys later than the current one come only from removed members; passed on, they would become current for others.
+- After each sync, a device wraps the keys it holds, up to its current key in (`created`, key ID), for every member that is verified, approved (§8.4) and not removed, and lacks a wrap of them. A device whose own `u_` record is removed wraps none. Keys later than the current one come only from removed members; passed on, they would become current for others.
 - **Removing a member:** the operator sets their access to `none`; a remaining member's device writes `removed` on their `u_` record and creates a new key, which becomes current: its `created` is later than every key the device holds, and its `excludes` lists the member and everyone those keys exclude. The removed member keeps what they could read before. Until the operator acts, they can still write, so the app tells the user to ask the operator.
+- **Limits:** key dates aren't signed by the key's maker. A member can make a key dated far ahead before they're removed; a device that got it from an approved member who isn't removed keeps it current after the removal if the remover's device never held it. And a removed member can still write values with the keys they hold, which others read; the server refuses them once the member's access is `none`.
 
 ### 8.4 Members and verification
 
@@ -245,7 +246,7 @@ Each ledger space has a record `u_<fingerprint>` per member:
 
 A member counts as removed if their `u_` record says so, or if a key the device holds excludes them; `removed: null` doesn't undo an exclusion.
 
-- A person who gets access to a ledger writes their `u_` record after the sync that lists the space. They can read it once a member they verified wraps a key for them; until then the app shows it as waiting, with its members.
+- A person who gets access to a ledger writes their `u_` record after the sync that lists the space. They can read it once a member they verified and approved wraps a key for them.
 - Clients show a member by the name in the user's `v_` record for them, or by fingerprint.
 - The app shows a ledger's space ID, for the operator's `access` command.
 - **Verifying:** two people compare fingerprints in person, or one scans the other's QR code. A device that opens the QR code's address takes the fragment out of it and shows the fingerprint to confirm. The verifier's device writes `v_<fingerprint>` in the verifier's personal space, encrypted with the personal key, so the server can't add trust:
@@ -257,6 +258,15 @@ A member counts as removed if their `u_` record says so, or if a key the device 
 | `name` | string |
 
 - Verification is per person, not per ledger. A `u_` record whose `publicKey` doesn't hash to its fingerprint is ignored.
+- **Approving:** a person's devices exchange a ledger's keys only with members that person approved for it: they wrap keys only for them, and accept wraps only from them. So the server can't share a ledger by adding a `u_` record, nor slip in a key. Approval is per ledger, and written as `w_<derived ID>` (§9.3) in the approver's personal space, encrypted with the personal key, so all their devices share it. A person needs none for themselves.
+
+| `w_` field | Value |
+|---|---|
+| `created` | ms |
+
+- **Giving a key:** in the members dialog, a verified member who isn't removed and isn't approved has "Give key"; if they lack the current key, they show as waiting for a key.
+- **Accepting:** joining never happens on its own. A ledger the person can't read, for which a verified member wrapped a key, shows "<name> shared this ledger" with "Accept", which approves that member. If the member isn't verified, it shows "Verify to read"; with no wrap, "Waiting for a key". Accepting only what they expect keeps a server from offering someone else's key to a newly set-up device whose own wraps it hides.
+- A removal's new key reaches members through any device that holds it and approved them.
 
 ### 8.5 Enrolling a device
 
@@ -301,7 +311,7 @@ Optional per device, not synced: the device key is replaced by one derived from 
 | `r` | Recurring template | ledger |
 | `o` | Goal | ledger |
 | `u`, `k` | Member, ledger key (§8) | ledger |
-| `identity` (fixed), `e`, `v` | Identity, enrollment, verified person (§8) | personal |
+| `identity` (fixed), `e`, `v`, `w` | Identity, enrollment, verified person, approval (§8) | personal |
 
 - Every ledger record has `created` (ms) and `deleted` (bool, default `false`). Creating a record writes `created` and its non-default cells. A record without `created` isn't shown. A record is **live** if it has `created` and isn't deleted.
 - Dates are plain (`2026-12-09`); months are `2026-12`. Amounts are integer cents.
@@ -405,6 +415,7 @@ A transaction's amount is the sum of its postings. A split is one cell, edited a
 | Transaction from a statement row | `t` | `import\|<account>\|<importId>` |
 | Transfer converted from a transaction | `x` | `convert\|<transaction>` |
 | Transaction converted from a transfer | `t` | `convert\|<transfer>` |
+| Approval of a member of a ledger | `w` | `approve\|<space>\|<fingerprint>` |
 
 ### 9.4 Writing derived records
 

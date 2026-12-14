@@ -1,7 +1,7 @@
 import { newId, newSpaceKey, requestCode, wrapKey, writable } from "@peanuts/sync";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { addEnrollment, enrollByLink, enrollByRecovery, pendingRecovery } from "@/models/identity";
-import { membersOf, removeMember, verifyPerson, waitingLedgers } from "@/models/members";
+import { approve, membersOf, removeMember, verifyPerson, waitingLedgers } from "@/models/members";
 import { createLedger, ledgersIn } from "@/models/session";
 import { Server, TestDevice } from "./server";
 
@@ -12,6 +12,7 @@ beforeEach(async () => {
   server.person("Tim");
   server.person("Ana");
   server.person("Cleo");
+  server.person("Dan");
   await server.start();
 });
 
@@ -40,6 +41,23 @@ async function person(who: string) {
 
 const verify = (d: TestDevice, other: TestDevice) =>
   verifyPerson(d.session, other.session.me.publicKey, other.name, Date.now());
+/** "Give key", or "Accept" */
+const give = (d: TestDevice, space: string, to: TestDevice) =>
+  approve(d.session, space, fp(to), Date.now());
+const member = (d: TestDevice, space: string, of: TestDevice) =>
+  membersOf(d.session, space).find((m) => m.fingerprint === fp(of));
+
+/** Another device of `d`'s person, set up with the recovery key */
+async function another(d: TestDevice) {
+  const code = (await pendingRecovery(d.session)) as string;
+  const b = await new TestDevice(server, `${d.name} 2`).open();
+  await b.pair(d.name);
+  await synced(b);
+  expect(await enrollByRecovery(b.session, code, Date.now())).toBe(true);
+  await b.open();
+  await synced(b);
+  return b;
+}
 
 /** A key `d` makes in `space` and wraps for `to` */
 async function key(d: TestDevice, space: string, to: TestDevice, created: number) {
@@ -52,21 +70,28 @@ async function key(d: TestDevice, space: string, to: TestDevice, created: number
   return made.key.id;
 }
 
-/** Tim's ledger, shared with someone who verified Tim and whom Tim verified */
+/** `from`'s ledger shared with `to`: they verify each other, `from` gives the key, `to` accepts */
+async function share(from: TestDevice, space: string, to: TestDevice) {
+  server.cli("access", space, to.name, "write");
+  await verify(to, from);
+  await verify(from, to);
+  await synced(to, from);
+  await give(from, space, to);
+  await synced(from, to);
+  await give(to, space, from);
+  await synced(to);
+}
+
+/** Tim's ledger, shared with others */
 async function shared(...others: TestDevice[]) {
   const tim = await person("Tim");
   const space = await createLedger(tim.session, "Home");
   await synced(tim);
-  for (const other of others) {
-    server.cli("access", space, other.name, "write");
-    await verify(other, tim);
-    await verify(tim, other);
-    await synced(other, tim, other);
-  }
+  for (const other of others) await share(tim, space, other);
   return { tim, space };
 }
 
-test("a shared ledger waits for a key from someone the recipient verified", async () => {
+test("a shared ledger opens once a member gives the key and the recipient accepts it", async () => {
   const tim = await person("Tim");
   const ana = await person("Ana");
   const space = await createLedger(tim.session, "Home");
@@ -87,13 +112,25 @@ test("a shared ledger waits for a key from someone the recipient verified", asyn
   expect(wrapFor(tim, space, key, ana)).toBeUndefined();
 
   await verify(tim, ana);
+  await synced(tim);
+  expect(member(tim, space, ana)).toMatchObject({ verified: true, approved: false, hasKey: false });
+  expect(wrapFor(tim, space, key, ana)).toBeUndefined();
+
+  await give(tim, space, ana);
   await synced(tim, ana);
+  expect(member(tim, space, ana)).toMatchObject({ approved: true, hasKey: true });
   expect(wrapFor(ana, space, key, ana)).toMatchObject({ from: fp(tim) });
-  const [wait] = waitingLedgers(ana.session, writable(await ana.client.meta()));
-  expect(wait.unverified).toEqual([fp(tim)]);
+  const offered = async () =>
+    waitingLedgers(ana.session, writable(await ana.client.meta())).find((w) => w.space === space);
+  expect(await offered()).toMatchObject({ offers: [], unverified: [fp(tim)] });
   expect(ledgersIn(ana.client.replica)).toEqual([]);
 
+  // Verifying alone doesn't join it
   await verify(ana, tim);
+  expect(await offered()).toMatchObject({ offers: [fp(tim)], unverified: [] });
+  expect(ledgersIn(ana.client.replica)).toEqual([]);
+
+  await give(ana, space, tim);
   expect(ledgersIn(ana.client.replica)).toEqual([{ space, name: "Home" }]);
   expect(await waiting(ana)).toEqual([]);
   expect(membersOf(ana.session, space).find((m) => !m.me)).toMatchObject({
@@ -118,8 +155,9 @@ test("wraps are refused from unverified people, and forged member records are ig
   server.cli("access", space, "Cleo", "write");
   await synced(cleo);
 
-  // Ana wraps for Cleo once Ana verified Cleo; Cleo hasn't verified Ana
+  // Ana gives Cleo the key; Cleo hasn't verified Ana, nor accepted
   await verify(ana, cleo);
+  await give(ana, space, cleo);
   await synced(ana, cleo);
   const key = tim.session.keys.current(space)?.id as string;
   expect(wrapFor(cleo, space, key, cleo)).toMatchObject({ from: fp(ana) });
@@ -142,6 +180,8 @@ test("wraps are refused from unverified people, and forged member records are ig
   ).toEqual([fp(tim), fp(ana), fp(cleo)].sort());
 
   await verify(cleo, ana);
+  expect(ledgersIn(cleo.client.replica)).toEqual([]);
+  await give(cleo, space, ana);
   expect(ledgersIn(cleo.client.replica)).toEqual([{ space, name: "Home" }]);
 });
 
@@ -159,10 +199,13 @@ test("removing a member makes a new key, which the others get and they don't", a
   await synced(ana, tim, cleo);
   expect(cleo.session.keys.current(space)?.id).toBe(ahead);
 
-  await removeMember(tim.session, space, fp(ana), Date.now());
-  await synced(tim, cleo, tim);
-  const rotated = tim.session.keys.current(space)?.id as string;
+  // From Tim's other device, which has the approvals of Tim's first one
+  const tim2 = await another(tim);
+  await removeMember(tim2.session, space, fp(ana), Date.now());
+  await synced(tim2, cleo, tim);
+  const rotated = tim2.session.keys.current(space)?.id as string;
   expect(rotated).not.toBe(ahead);
+  expect(tim.session.keys.current(space)?.id).toBe(rotated);
   expect(cleo.session.keys.current(space)?.id).toBe(rotated);
   expect(wrapFor(tim, space, rotated, cleo)).toBeDefined();
   expect(wrapFor(tim, space, rotated, ana)).toBeUndefined();
@@ -194,6 +237,71 @@ test("removing a member makes a new key, which the others get and they don't", a
   server.cli("access", space, "Ana", "none");
   await synced(ana);
   expect(ana.client.replica.spaceIds()).not.toContain(space);
+});
+
+test("a removal's new key reaches members approved both ways, through others' devices", async () => {
+  const ana = await person("Ana");
+  const cleo = await person("Cleo");
+  const dan = await person("Dan");
+  const { tim, space } = await shared(ana, dan);
+  await share(ana, space, cleo);
+  await synced(cleo, tim);
+  expect(member(tim, space, cleo)).toMatchObject({ approved: false, hasKey: true });
+
+  // Tim removes Dan: Cleo gets the new key from Ana, from whom Cleo accepted it
+  await removeMember(tim.session, space, fp(dan), Date.now());
+  await synced(tim, ana, cleo);
+  const byTim = tim.session.keys.current(space)?.id;
+  expect(ana.session.keys.current(space)?.id).toBe(byTim);
+  expect(cleo.session.keys.current(space)?.id).toBe(byTim);
+  expect(wrapFor(cleo, space, byTim as string, cleo)).toMatchObject({ from: fp(ana) });
+
+  // Ana removes Cleo: Tim, who gave Ana the key, accepts Ana's
+  await removeMember(ana.session, space, fp(cleo), Date.now());
+  await synced(ana, tim);
+  const byAna = ana.session.keys.current(space)?.id;
+  expect(byAna).not.toBe(byTim);
+  expect(tim.session.keys.current(space)?.id).toBe(byAna);
+});
+
+test("a verified person the server adds to another ledger gets no key, nor gives one", async () => {
+  const ana = await person("Ana");
+  const { tim } = await shared(ana);
+  const other = await createLedger(tim.session, "Private");
+  await synced(tim);
+  const original = tim.session.keys.current(other)?.id as string;
+  // The server grants access on its own, and Ana's device writes Ana's member record
+  server.cli("access", other, "Ana", "write");
+  await synced(ana, tim, ana);
+  expect(member(tim, other, ana)).toMatchObject({ verified: true, approved: false, hasKey: false });
+  expect(wrapFor(tim, other, original, ana)).toBeUndefined();
+  expect(await waiting(ana)).toEqual([other]);
+
+  // Ana's key for Private, dated ahead, wrapped for Tim
+  const theirs = await key(ana, other, tim, Date.now() + 365 * 24 * 3600 * 1000);
+  await synced(ana, tim);
+  expect(tim.session.keys.get(theirs, other)).toBeUndefined();
+  expect(tim.session.keys.current(other)?.id).toBe(original);
+  expect(member(tim, other, ana)).toMatchObject({ approved: false, offers: true });
+  expect(wrapFor(tim, other, original, ana)).toBeUndefined();
+  expect(await waiting(ana)).toEqual([other]);
+});
+
+test("a new device isn't joined to a ledger by a verified person's wrap alone", async () => {
+  const ana = await person("Ana");
+  const { tim } = await shared(ana);
+  const bait = await createLedger(ana.session, "Bait");
+  await synced(ana);
+  server.cli("access", bait, "Tim", "write");
+  await synced(tim);
+  await give(ana, bait, tim);
+  await synced(ana);
+  const tim2 = await another(tim);
+  await synced(tim2);
+  expect(ledgersIn(tim2.client.replica).map((l) => l.space)).not.toContain(bait);
+  expect(tim2.session.keys.current(bait)).toBeUndefined();
+  const offer = waitingLedgers(tim2.session, writable(await tim2.client.meta()));
+  expect(offer).toEqual([{ space: bait, offers: [fp(ana)], unverified: [] }]);
 });
 
 test.each(["recovery key", "link"])(
