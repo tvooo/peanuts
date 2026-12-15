@@ -1,0 +1,36 @@
+[Unit]
+Description=Peanuts sync server
+After=network.target
+
+[Service]
+User=peanuts
+Group=peanuts
+ExecStart=/usr/local/bin/peanuts-server -db /var/lib/peanuts/peanuts.db serve -addr 127.0.0.1:{{ peanuts_port }}
+Restart=on-failure
+StateDirectory=peanuts
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

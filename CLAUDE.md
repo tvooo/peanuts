@@ -30,6 +30,7 @@ npm workspaces; root scripts run the web app.
 - `apps/web`: the web app (`@peanuts/web`)
 - `packages/sync`: end-to-end encrypted cell sync (`@peanuts/sync`), as specified in `docs/sync.md`
 - `server/`: the sync server and its CLI (Go)
+- `deploy/`: Ansible playbook for the server and web app (see its README)
 - `vectors/`: language-neutral test cases for `docs/sync.md`
 - `samples/`: made-up ledgers from `scripts/sample-ledgers.ts`, used by tests
 - `scripts/`: data tools (YNAB import, anonymizing, samples)

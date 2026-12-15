@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+dir=/var/lib/peanuts/backups
+file="$dir/peanuts-$(date -u +%Y%m%dT%H%M%SZ).db"
+
+rm -f "$dir/partial" "$dir/partial-journal"
+/usr/local/bin/peanuts-server -db /var/lib/peanuts/peanuts.db backup "$dir/partial"
+mv "$dir/partial" "$file"
+
+# STUB: copy "$file" off this host here. Until then, losing the host loses the backups.
+
+ls "$dir"/peanuts-*.db | sort | head -n -14 | xargs -r rm --

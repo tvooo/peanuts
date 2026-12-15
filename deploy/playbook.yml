@@ -1,0 +1,129 @@
+- hosts: "{{ peanuts_hosts | default('peanuts') }}"
+  become: true
+  vars:
+    peanuts_src: "{{ playbook_dir }}/.."
+    peanuts_goarch: amd64
+    peanuts_port: 8091
+    peanuts_web_dir: /var/www/peanuts-sync
+    peanuts_binary: "{{ peanuts_src }}/server/bin/peanuts-server-linux-{{ peanuts_goarch }}"
+
+  tasks:
+    - name: Build the server
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      ansible.builtin.command:
+        cmd: go build -trimpath -o {{ peanuts_binary | quote }} .
+        chdir: "{{ peanuts_src }}/server"
+      environment:
+        CGO_ENABLED: "0"
+        GOOS: linux
+        GOARCH: "{{ peanuts_goarch }}"
+
+    - name: Build the web app
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      ansible.builtin.command:
+        cmd: "{{ item }}"
+        chdir: "{{ peanuts_src }}"
+      loop:
+        - npm ci
+        - npm run build
+
+    - name: Create the service user
+      ansible.builtin.user:
+        name: peanuts
+        system: true
+        home: /var/lib/peanuts
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: Create the data directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: peanuts
+        group: peanuts
+        mode: "0700"
+      loop:
+        - /var/lib/peanuts
+        - /var/lib/peanuts/backups
+
+    - name: Install the server
+      ansible.builtin.copy:
+        src: "{{ peanuts_binary }}"
+        dest: /usr/local/bin/peanuts-server
+        mode: "0755"
+      notify: Restart peanuts
+
+    - name: Install the backup script
+      ansible.builtin.copy:
+        src: files/peanuts-backup
+        dest: /usr/local/bin/peanuts-backup
+        mode: "0755"
+
+    - name: Install the server unit
+      ansible.builtin.template:
+        src: templates/peanuts.service.j2
+        dest: /etc/systemd/system/peanuts.service
+        mode: "0644"
+      notify: Restart peanuts
+
+    - name: Install the backup units
+      ansible.builtin.copy:
+        src: files/{{ item }}
+        dest: /etc/systemd/system/{{ item }}
+        mode: "0644"
+      loop:
+        - peanuts-backup.service
+        - peanuts-backup.timer
+
+    - name: Enable the server and the backup timer
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop:
+        - peanuts.service
+        - peanuts-backup.timer
+
+    - name: Restart now if needed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that the server answers
+      ansible.builtin.uri:
+        url: http://127.0.0.1:{{ peanuts_port }}/sync
+        method: POST
+        status_code: 401
+      register: answer
+      until: answer is succeeded
+      retries: 5
+      delay: 1
+
+    - name: Create the web directory
+      ansible.builtin.file:
+        path: "{{ peanuts_web_dir }}"
+        state: directory
+        mode: "0755"
+
+    # Files that pages refer to come first. Old ones stay, for pages still open.
+    - name: Install the web app
+      ansible.builtin.copy:
+        src: "{{ peanuts_src }}/apps/web/dist/{{ item }}"
+        dest: "{{ peanuts_web_dir }}/{{ item }}"
+        mode: "0644"
+        directory_mode: "0755"
+      loop:
+        - assets/
+        - ""
+
+  handlers:
+    - name: Restart peanuts
+      ansible.builtin.systemd_service:
+        name: peanuts.service
+        state: restarted
+        daemon_reload: true
