@@ -1,4 +1,4 @@
-import base from "./vitest.config";
+import base from "./vitest.config.ts";
 
 // Needs the server binary: `npm run test:devices` from the root builds it
 export default {

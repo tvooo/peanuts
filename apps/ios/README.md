@@ -1,0 +1,12 @@
+# Peanuts for iOS
+
+SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. Read-only: it pairs, enrolls and lists ledgers by name.
+
+```
+xcodegen generate --spec apps/ios/project.yml          # after adding or removing files
+swift test --package-path apps/ios/PeanutsCore         # core tests
+npm run test:ios                                       # the core against the real server, with data from the TS client
+xcodebuild -project apps/ios/Peanuts.xcodeproj -scheme Peanuts -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+```
+
+To install on a phone, open `Peanuts.xcodeproj` in Xcode, pick the phone and press Run (team `RS94J3FC6K`, automatic signing). To pair, choose Add a device… in the web app and scan its code: that pairs and enrolls in one step. Without a camera, enter the server and a code, then the recovery key. Use HTTPS; plain HTTP is allowed only for local testing (`NSAllowsLocalNetworking`).

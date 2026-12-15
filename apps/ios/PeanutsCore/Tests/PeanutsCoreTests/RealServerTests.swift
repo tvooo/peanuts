@@ -1,0 +1,88 @@
+import Foundation
+import Testing
+@testable import PeanutsCore
+
+/// Against the real server, with data a TS client wrote: run by apps/web/test/ios.e2e.ts (`npm run test:ios`).
+private let path = ProcessInfo.processInfo.environment["PEANUTS_E2E"]
+private let input: JSON? = path.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.flatMap(JSON.parse)
+
+private func given(_ field: String) -> String { input![field]!.string! }
+
+@MainActor
+private func names(_ p: Peanuts) -> [String?] { p.ledgers.map(\.name) }
+
+private let expected: [String?] = {
+    guard case .array(let items)? = input?["ledgers"] else { return [] }
+    return items.map(\.string)
+}()
+
+@Suite(.serialized, .enabled(if: input != nil))
+@MainActor
+struct RealServer {
+    @Test func pairsAndEnrollsByLink() async throws {
+        let dir = URL(fileURLWithPath: path!).deletingLastPathComponent().appending(path: "ios")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let secrets = MemorySecretStore()
+        let link = try #require(Enrollment.parse(given("link")))
+        do {
+            let p = try await Peanuts.open(directory: dir, secrets: secrets)
+            try await p.pair(link: link, device: "iPhone")
+            #expect(p.phase == .idle)
+            #expect(p.setup == .ready)
+            #expect(!p.linkFailed)
+            #expect(p.fingerprint == given("fingerprint"))
+            #expect(p.paired?.name == "Tim")
+            #expect(names(p) == expected)
+            #expect(p.ledgers.last?.id == given("waiting"))
+            #expect(p.pending == 0)
+            // The code is used
+            await #expect(throws: Peanuts.PairError.badCode) { try await p.pair(link: link, device: "iPhone") }
+            await p.close()
+        }
+        // A launch reads with the identity under the device key
+        let p = try await Peanuts.open(directory: dir, secrets: secrets)
+        #expect(p.setup == .ready)
+        #expect(names(p) == expected)
+        await p.sync()
+        #expect(p.setup == .ready)
+        #expect(names(p) == expected)
+
+        // A revoked token: unpaired, keeping data
+        secrets.set("token", "0000")
+        await p.sync()
+        #expect(p.phase == .unpaired)
+        #expect(names(p) == expected)
+        await p.close()
+    }
+
+    @Test func pairsAndEnrollsByRecoveryKey() async throws {
+        let secrets = MemorySecretStore()
+        let p = try await Peanuts.open(directory: nil, secrets: secrets)
+        await #expect(throws: Peanuts.PairError.noServer) { try await p.pair(code: given("code"), device: "iPad") }
+        try p.setServer(URL(string: given("server")))
+        await #expect(throws: Peanuts.PairError.badCode) { try await p.pair(code: "WRONG-CODE", device: "iPad") }
+        try await p.pair(code: given("code"), device: "iPad")
+        #expect(p.phase == .idle)
+        #expect(p.setup == .enroll)
+        #expect(names(p) == expected.map { _ in nil })
+        #expect(try !p.enroll(recoveryKey: String(repeating: "0", count: 30)))
+        #expect(try p.enroll(recoveryKey: given("recovery")))
+        #expect(p.setup == .ready)
+        #expect(names(p) == expected)
+        await p.sync()
+        #expect(p.pending == 0)
+
+        // Paired as someone else: holds until the data is discarded
+        try await p.pair(code: given("anaCode"), device: "iPad")
+        #expect(p.phase == .wrongPerson)
+        #expect(names(p) == expected)
+        try p.discardLocalData()
+        await p.sync()
+        #expect(p.phase == .idle)
+        #expect(p.owner?.name == "Ana")
+        #expect(p.setup == .enroll)
+        #expect(p.fingerprint == nil)
+        #expect(!p.ledgers.contains { $0.name != nil })
+        await p.close()
+    }
+}

@@ -17,6 +17,7 @@
     "test:watch": "npm run test:watch -w @peanuts/web",
     "test:server": "go -C server vet ./... && go -C server test ./...",
     "test:devices": "go -C server build -o bin/peanuts-server . && npm run test:devices -w @peanuts/web",
+    "test:ios": "go -C server build -o bin/peanuts-server . && npm run test:ios -w @peanuts/web",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",

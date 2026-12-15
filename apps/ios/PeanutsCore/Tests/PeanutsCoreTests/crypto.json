@@ -1,0 +1,169 @@
+{
+  "tim": {
+    "privateKey": "sgEsFpGhuDSCcqqxIvodAYjPSaGk1YL_Nu1vMcB6Dd4",
+    "publicKey": "Lg7wMEykzY4ODpOvwY_8Kq4WZC0lT1l7IT0KtTmAQBw",
+    "fingerprint": "b1cc94ebfbee7b564ad92325f92d53a9"
+  },
+  "ana": {
+    "privateKey": "uEahnyYZXN-D2P5cYfEfVZ7gLhNEANL3pdjVrk80LgQ",
+    "publicKey": "MttWcVtIyw5zstcJWodhqbwPkfKPg1BpKM0t7usInCM",
+    "fingerprint": "81939a35f880918b4f51a1f23c70c719"
+  },
+  "personal": "s_615aaaace92a4234e7a8810a45d969be",
+  "ledger": "s_0a4df7aab0733447663babf6617883d2",
+  "personalKey": {
+    "id": "73a8b5a0a6267fef00c20cca756e64e6",
+    "bytes": "FjesLQWk8D_3Ls9eSYaMgAAyXL6AgkTi7YR4iWh-NEs"
+  },
+  "keys": [
+    {
+      "id": "3029fa004c7d809d8b2765d8173dab8c",
+      "bytes": "0DLOSCgg5YPT3kGVZafEgOIw--vFnWWqLDD_2LAYt9U",
+      "created": 1765000000000,
+      "excludes": [],
+      "writes": [
+        {
+          "space": "s_0a4df7aab0733447663babf6617883d2",
+          "record": "k_3029fa004c7d809d8b2765d8173dab8c",
+          "field": "to_b1cc94ebfbee7b564ad92325f92d53a9",
+          "value": {
+            "from": "b1cc94ebfbee7b564ad92325f92d53a9",
+            "nonce": "oj4r91VlD5X4Gx3Q",
+            "box": "Wc33x7JxZxQiVDb7zTmJIYUv-C3Xzad-VP-BK7GWI8_eZb1_OpDd2ENj6KBGgEXg"
+          }
+        },
+        {
+          "space": "s_0a4df7aab0733447663babf6617883d2",
+          "record": "k_3029fa004c7d809d8b2765d8173dab8c",
+          "field": "created",
+          "value": 1765000000000
+        }
+      ]
+    },
+    {
+      "id": "371c6ca67093f1ca5395e8b3c44e99c6",
+      "bytes": "Ioz2Ow8QSEOVSWLY6c4viq8B7Kfqoy-Bx0tMWzEFA5Y",
+      "created": 1765000000001,
+      "excludes": [
+        "0123456789abcdef0123456789abcdef"
+      ],
+      "writes": [
+        {
+          "space": "s_0a4df7aab0733447663babf6617883d2",
+          "record": "k_371c6ca67093f1ca5395e8b3c44e99c6",
+          "field": "to_81939a35f880918b4f51a1f23c70c719",
+          "value": {
+            "from": "81939a35f880918b4f51a1f23c70c719",
+            "nonce": "TRnYOjlRNdW3RWW7",
+            "box": "ClOlCy6Y-w2EFTg6PvjrVmC35dWk7iSq1yEuodfjx6OA_npgDgVgVpkrIdXBHwOm"
+          }
+        },
+        {
+          "space": "s_0a4df7aab0733447663babf6617883d2",
+          "record": "k_371c6ca67093f1ca5395e8b3c44e99c6",
+          "field": "created",
+          "value": 1765000000001
+        },
+        {
+          "space": "s_0a4df7aab0733447663babf6617883d2",
+          "record": "k_371c6ca67093f1ca5395e8b3c44e99c6",
+          "field": "excludes",
+          "value": [
+            "0123456789abcdef0123456789abcdef"
+          ]
+        },
+        {
+          "space": "s_0a4df7aab0733447663babf6617883d2",
+          "record": "k_371c6ca67093f1ca5395e8b3c44e99c6",
+          "field": "to_b1cc94ebfbee7b564ad92325f92d53a9",
+          "value": {
+            "from": "81939a35f880918b4f51a1f23c70c719",
+            "nonce": "BzeRB0AbOyidUTZn",
+            "box": "dn-_BN6Bj1Q4gZQpDp_VDMQBqFh0SGOCfHI1lGrn_UkZBk54s58ujpLekkHMiyzc"
+          }
+        }
+      ]
+    }
+  ],
+  "cells": [
+    {
+      "space": "s_0a4df7aab0733447663babf6617883d2",
+      "record": "ledger",
+      "field": "name",
+      "hlc": "1765000000000-0000-0123456789abcdef",
+      "text": "\"Home\"",
+      "value": "c1.3029fa004c7d809d8b2765d8173dab8c.N8aa4tO8T-lciDa_p0R7_X27tVfo47h99UUEtfecJi7Dbw"
+    },
+    {
+      "space": "s_0a4df7aab0733447663babf6617883d2",
+      "record": "a_2d711642b726b04401627ca9fbac32f5",
+      "field": "name",
+      "hlc": "1765000000000-0000-0123456789abcdef",
+      "text": "\"Girokonto ✓ 🥜\"",
+      "value": "c1.371c6ca67093f1ca5395e8b3c44e99c6.mlNFc-0GoBd0DAivBjZQDRzWRgX_gGquplOsZv7WGWq600rQZwhSxgeG34dEGSD-"
+    },
+    {
+      "space": "s_615aaaace92a4234e7a8810a45d969be",
+      "record": "v_81939a35f880918b4f51a1f23c70c719",
+      "field": "name",
+      "hlc": "1765000000000-0000-0123456789abcdef",
+      "text": "\"Ana\"",
+      "value": "c1.73a8b5a0a6267fef00c20cca756e64e6.jW2eQtTuFovcRpQSFyD-2CNhEMtSS9hQrPbldm_MuZeX"
+    }
+  ],
+  "recovery": {
+    "code": "0123456789ABCDEFGHJKMNPQRSTVWX",
+    "typed": "0i23-4567-89ab-cdef-ghjk-mnpq-rstv-wx",
+    "writes": [
+      {
+        "space": "s_615aaaace92a4234e7a8810a45d969be",
+        "record": "identity",
+        "field": "created",
+        "value": 1765000000000
+      },
+      {
+        "space": "s_615aaaace92a4234e7a8810a45d969be",
+        "record": "identity",
+        "field": "publicKey",
+        "value": "Lg7wMEykzY4ODpOvwY_8Kq4WZC0lT1l7IT0KtTmAQBw"
+      },
+      {
+        "space": "s_615aaaace92a4234e7a8810a45d969be",
+        "record": "identity",
+        "field": "recovery",
+        "value": {
+          "nonce": "gxSXZGXPCf0QxeqJ",
+          "box": "X0mGgqRQfipcpb_E7P1-h4tB9lo2gvC93i74GdTq4jJuHzzwiz8a9mbO-WfiM9tj"
+        }
+      }
+    ]
+  },
+  "enrollment": {
+    "secret": "GUOABXeEEp6aTppWXNmrPeL3sN8ePq5DL9XaBLjrMIw",
+    "record": "e_ead7c40cf070cccff1c85fa8d10672af",
+    "writes": [
+      {
+        "space": "s_615aaaace92a4234e7a8810a45d969be",
+        "record": "e_ead7c40cf070cccff1c85fa8d10672af",
+        "field": "created",
+        "value": 1765000000000
+      },
+      {
+        "space": "s_615aaaace92a4234e7a8810a45d969be",
+        "record": "e_ead7c40cf070cccff1c85fa8d10672af",
+        "field": "identity",
+        "value": {
+          "nonce": "98Td52UF9z7BiK6M",
+          "box": "kZGtwN6OoBQe_RhMjqbip4DEBfpNa-Hy4fo72RuwSCC_aKRcDHc34-5yIHDGwzCJ"
+        }
+      },
+      {
+        "space": "s_615aaaace92a4234e7a8810a45d969be",
+        "record": "e_ead7c40cf070cccff1c85fa8d10672af",
+        "field": "expires",
+        "value": 1765000600000
+      }
+    ]
+  },
+  "link": "https://peanuts.example.com:8443/app/#enroll=ABCD-EFGH.GUOABXeEEp6aTppWXNmrPeL3sN8ePq5DL9XaBLjrMIw"
+}

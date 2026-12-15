@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:devices": "vitest run -c vitest.devices.config.ts"
+    "test:devices": "vitest run -c vitest.devices.config.ts",
+    "test:ios": "vitest run -c vitest.ios.config.ts"
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
