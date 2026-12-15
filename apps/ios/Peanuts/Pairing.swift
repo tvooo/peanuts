@@ -35,6 +35,8 @@ final class Pairing {
 
     /// Pairs and enrolls with a scanned or pasted link.
     func pair(link: Enrollment.Link, _ peanuts: Peanuts) async {
+        // A code works once: a second attempt with it would fail and hide the first one's result
+        guard !busy else { return }
         error = nil
         busy = true
         defer { busy = false }
@@ -49,6 +51,7 @@ final class Pairing {
 
     /// Pairs with the server and code typed, or with a pasted link.
     func pair(_ peanuts: Peanuts) async {
+        guard !busy else { return }
         if let link = Enrollment.parse(code.trimmingCharacters(in: .whitespacesAndNewlines)) {
             await pair(link: link, peanuts)
             return
@@ -174,11 +177,19 @@ struct ScanSheet: View {
     let found: (Enrollment.Link) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var wrong = false
+    /// The scanner reports a code again while the sheet closes; only the first counts.
+    @State private var done = false
 
     var body: some View {
         NavigationStack {
             ScannerView { text in
-                if let link = Enrollment.parse(text) { found(link) } else { wrong = true }
+                guard !done else { return }
+                if let link = Enrollment.parse(text) {
+                    done = true
+                    found(link)
+                } else {
+                    wrong = true
+                }
             }
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .bottom) {
