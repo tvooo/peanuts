@@ -1,0 +1,313 @@
+/// <reference types="node" />
+// Writes the iOS core's golden figures: the cells of each sample ledger, of an edge-case ledger, and of anon-budget.json
+// where it's checked out, with what Ledger computes from them. `npm run ios:golden` from the root.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { compareBytes, derivedId, MemoryStorage, MIN_HLC, type Write } from "@peanuts/sync";
+import { test, vi } from "vitest";
+import { type Budget, INFLOW_ID } from "@/models/Budget";
+import { Ledger } from "@/models/Ledger";
+import { importLedger, openSession } from "@/models/session";
+
+const TODAY = "2026-12-09";
+const root = new URL("../../../", import.meta.url).pathname;
+const out = `${root}apps/ios/PeanutsCore/Tests/PeanutsCoreTests/golden/`;
+
+/** A ledger file imported as the web app imports it, with occurrences generated up to `TODAY` */
+async function imported(file: unknown) {
+  let today = TODAY;
+  const session = await openSession(new MemoryStorage(), { today: () => today });
+  const space = await importLedger(session, file);
+  await session.client.generate();
+  const ledger = new Ledger(session.client, space, { me: session.me.fingerprint, today: TODAY });
+  /** Generates as a device whose date is `date` */
+  const generateOn = async (date: string) => {
+    today = date;
+    await session.client.generate();
+    today = TODAY;
+  };
+  return { ledger, session, space, generateOn };
+}
+
+type Imported = Awaited<ReturnType<typeof imported>>;
+
+/** The starter sample with links that read as null, orphans, odd values, and occurrences hidden by both rules */
+async function edge() {
+  const it = await imported(JSON.parse(readFileSync(`${root}samples/starter.json`, "utf8")));
+  const { ledger, session, space } = it;
+  const id = (prefix: string, old: string) => derivedId(prefix, `file|${old}`);
+  const set = (record: string, fields: Record<string, unknown>) =>
+    session.client.set(
+      Object.entries(fields).map(([field, value]): Write => ({ space, record, field, value }))
+    );
+  const created = Date.UTC(2026, 11, 1);
+  const giro = id("a", "acc2");
+  const pension = id("a", "acc4");
+
+  // Links that read as null: a payee, an envelope with postings and moves, a group, an account
+  const payee = ledger.transactions.find((t) => t.payee)?.payee?.id as string;
+  await set(payee, { deleted: true });
+  await set(id("b", "env9"), { deleted: true });
+  await set(id("g", "grp8"), { deleted: true });
+  await set(id("a", "acc3"), { deleted: true });
+  await set(id("b", "env7"), { archived: true });
+
+  // Transfers across account types, with and without an envelope
+  await set(derivedId("x", "edge|out"), {
+    date: "2026-12-05",
+    from: giro,
+    to: pension,
+    amount: 5000,
+    envelope: id("b", "env10"),
+    created,
+  });
+  await set(derivedId("x", "edge|in"), {
+    date: "2026-11-20",
+    from: pension,
+    to: giro,
+    amount: 1234,
+    toStatus: "cleared",
+    created,
+  });
+  // Odd transactions: a posting of the wrong shape, no date, in the future, a missing envelope, a non-ID account
+  const posting = (envelope: string | null, amount: unknown) => ({ envelope, amount, note: "" });
+  await set(derivedId("t", "edge|bad"), {
+    account: giro,
+    date: "2026-12-02",
+    postings: [posting(null, 1.5)],
+    created,
+  });
+  await set(derivedId("t", "edge|undated"), {
+    account: giro,
+    postings: [posting(id("b", "env10"), -700)],
+    created,
+  });
+  await set(derivedId("t", "edge|future"), {
+    account: giro,
+    date: "2026-12-20",
+    postings: [posting(id("b", "env10"), -900)],
+    status: "cleared",
+    created,
+  });
+  await set(derivedId("t", "edge|nowhere"), {
+    account: giro,
+    date: "2026-12-04",
+    postings: [posting(derivedId("b", "edge|none"), -300), posting(INFLOW_ID, 300)],
+    created,
+  });
+  await set(derivedId("t", "edge|orphan"), {
+    account: "Girokonto",
+    date: "2026-12-04",
+    postings: [posting(null, -100)],
+    created,
+  });
+  // Moves: without a month, not positive, and from an envelope that isn't live
+  await set(derivedId("m", "edge|nomonth"), { to: id("b", "env6"), amount: 100, created });
+  await set(derivedId("m", "edge|negative"), {
+    to: id("b", "env6"),
+    amount: -500,
+    month: "2026-12",
+    created,
+  });
+  await set(derivedId("m", "edge|deleted"), {
+    from: id("b", "env9"),
+    to: id("b", "env6"),
+    amount: 2500,
+    month: "2027-01",
+    created,
+  });
+
+  // Occurrences (§9.5). A device ahead generates more upcoming ones: the earliest untouched one shows, unless
+  // another upcoming one was edited (rule 2). A new rule makes untouched ones on its old dates stale (rule 1).
+  const template = (name: string, rule: Record<string, unknown>) =>
+    set(derivedId("r", `edge|${name}`), {
+      rule: { every: 1, weekdays: null, day: null, end: null, ...rule },
+      account: giro,
+      envelope: id("b", "env10"),
+      amount: -1000,
+      created,
+    });
+  const occurrence = (name: string, date: string) =>
+    derivedId("t", `occurrence|${derivedId("r", `edge|${name}`)}|${date}`);
+  await template("weekly", { unit: "week", weekdays: [1, 4], start: "2026-12-01" });
+  await template("edited", { unit: "month", day: 25, start: "2026-12-01" });
+  await template("stale", { unit: "month", start: "2026-10-05" });
+  const rent = id("r", "rec21");
+  await set(rent, {
+    rule: { every: 1, unit: "month", weekdays: null, day: 15, start: "2026-12-01", end: null },
+  });
+  await it.generateOn(TODAY);
+  await it.generateOn("2027-02-20");
+  await set(derivedId("t", `occurrence|${rent}|2027-02-15`), { status: "cleared" });
+  await set(occurrence("edited", "2027-01-25"), { status: "cleared" });
+  await template("stale", { unit: "month", day: 20, start: "2026-11-01" });
+  return it;
+}
+
+const plain = (date: Date | null) =>
+  date &&
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** What the iOS core reads, and what it must compute from it */
+function golden({ ledger, session, space }: Imported) {
+  const { replica } = session.client;
+  const records: Record<string, Record<string, unknown>> = {};
+  const untouched: string[] = [];
+  for (const id of [...replica.recordIds(space)].sort(compareBytes)) {
+    if (id.startsWith("k_") || id.startsWith("u_")) continue;
+    const fields: Record<string, unknown> = {};
+    let touched = false;
+    for (const [field, entry] of replica.record(space, id) ?? []) {
+      fields[field] = entry.value;
+      if (entry.hlc !== MIN_HLC) touched = true;
+    }
+    records[id] = fields;
+    if (!touched) untouched.push(id);
+  }
+
+  const active = ledger.budgets.filter((b) => !b.isArchived);
+  const sections = [
+    ...ledger.budgetCategories.map((c) => ({
+      group: c.id as string | null,
+      name: c.name,
+      envelopes: active.filter((b) => b.budgetCategory === c),
+    })),
+    { group: null, name: "No group", envelopes: active.filter((b) => !b.budgetCategory) },
+  ]
+    .filter((s) => s.group !== null || s.envelopes.length > 0)
+    .map((s) => [s.group, s.name, s.envelopes.map((b) => [b.id, b.name])]);
+
+  // From the first month with an entry or move to the month after the last one, or after today's
+  const months = new Set([TODAY.slice(0, 7)]);
+  for (const t of [...ledger.transactions, ...ledger.transfers])
+    if (t.date) months.add(plain(t.date)!.slice(0, 7));
+  for (const m of ledger.moves) months.add(plain(m.month)!.slice(0, 7));
+  const index = (month: string) => {
+    const [y, m] = month.split("-").map(Number) as [number, number];
+    return y * 12 + m - 1;
+  };
+  const sorted = [...months].sort();
+  const inflow = ledger.getInflowBudget();
+  const budget: Record<string, unknown> = {};
+  for (let i = index(sorted[0]!); i <= index(sorted.at(-1)!) + 1; i++) {
+    const d = new Date(Math.floor(i / 12), i % 12, 1);
+    const figures = (b: Budget) => [
+      ledger.budgetAssignedForMonth(b, d),
+      ledger.budgetActivityForMonth(b, d),
+      ledger.budgetAvailableForMonth(b, d),
+    ];
+    budget[plain(d)!.slice(0, 7)] = [
+      ledger.availableToBudget(d),
+      inflow ? figures(inflow).slice(1) : null,
+      [ledger.assignedForMonth(d), ledger.inflowAfterMonth(d) - ledger.assignedAfterMonth(d)],
+      ledger.budgets.map(figures),
+    ];
+  }
+
+  // Registers newest first: undated first, then by date, then the later made, then by ID
+  type Row = [string, string | null, string, string, string, number, boolean, boolean, number];
+  const register: unknown[] = [];
+  for (const account of ledger.accounts) {
+    const transactions = ledger.transactions
+      .filter((t) => t.account === account)
+      .map((t): Row => {
+        const b = t.postings[0]?.budget ?? null;
+        const envelope = t.isSplit
+          ? `Split (${t.postings.length})`
+          : !t.needsCategory || !b
+            ? ""
+            : b.isToBeBudgeted
+              ? "Inflow"
+              : b.name;
+        const note = t.isSplit ? "" : (t.postings[0]?.note ?? "");
+        const cleared = t.status === "cleared";
+        return [
+          t.id,
+          plain(t.date),
+          t.payee?.name ?? "",
+          envelope,
+          note,
+          t.amount,
+          cleared,
+          t.isIncomplete,
+          t.created ?? 0,
+        ];
+      });
+    const transfers = ledger.transfers
+      .filter((x) => x.fromAccount === account || x.toAccount === account)
+      .map((x): Row => {
+        const inbound = x.toAccount === account;
+        return [
+          x.id,
+          plain(x.date),
+          (inbound ? x.fromAccount : x.toAccount)?.name ?? "",
+          x.isCrossType ? (x.budget?.name ?? "Uncategorized") : "Transfer",
+          x.note,
+          inbound ? x.amount : -x.amount,
+          (inbound ? x.toStatus : x.fromStatus) === "cleared",
+          false,
+          x.created ?? 0,
+        ];
+      });
+    const rows = [...transactions, ...transfers].sort((a, b) =>
+      a[1] !== b[1]
+        ? a[1] === null
+          ? -1
+          : b[1] === null
+            ? 1
+            : compareBytes(b[1], a[1])
+        : b[8] - a[8] || compareBytes(b[0], a[0])
+    );
+    for (const r of rows) register.push([account.id, ...r.slice(0, 8)]);
+  }
+
+  return {
+    today: TODAY,
+    name: ledger.name,
+    untouched,
+    hidden: [...ledger.hiddenOccurrences].sort(compareBytes),
+    orphans: ledger.orphanCount,
+    accounts: ledger.accounts.map((a) => [
+      a.id,
+      a.name,
+      a.type,
+      a.archived,
+      ledger.getAccountBalance(a),
+      ledger.getClearedAccountBalance(a),
+    ]),
+    sections,
+    archived: ledger.archivedBudgets.map((b) => b.id),
+    envelopes: ledger.budgets.map((b) => b.id),
+    budget,
+    register,
+    records,
+  };
+}
+
+/** One line per record, month and row, so that diffs stay readable */
+function write(name: string, data: Record<string, unknown>) {
+  const block = (v: unknown) =>
+    Array.isArray(v) && v.length > 0
+      ? `[\n${v.map((x) => JSON.stringify(x)).join(",\n")}\n]`
+      : v && typeof v === "object" && !Array.isArray(v)
+        ? `{\n${Object.entries(v)
+            .map(([k, x]) => `${JSON.stringify(k)}: ${JSON.stringify(x)}`)
+            .join(",\n")}\n}`
+        : JSON.stringify(v);
+  const body = Object.entries(data).map(([k, v]) => `${JSON.stringify(k)}: ${block(v)}`);
+  writeFileSync(`${out}${name}.json`, `{\n${body.join(",\n")}\n}\n`);
+}
+
+test("writes the iOS core's golden figures", { timeout: 600_000 }, async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 12) });
+  mkdirSync(out, { recursive: true });
+  for (const name of ["solo", "household", "starter"])
+    write(
+      name,
+      golden(await imported(JSON.parse(readFileSync(`${root}samples/${name}.json`, "utf8"))))
+    );
+  write("edge", golden(await edge()));
+  const anon = `${root}anon-budget.json`;
+  if (existsSync(anon))
+    write("anon", golden(await imported(JSON.parse(readFileSync(anon, "utf8")))));
+  vi.useRealTimers();
+});

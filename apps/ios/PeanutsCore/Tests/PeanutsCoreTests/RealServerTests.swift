@@ -11,6 +11,20 @@ private func given(_ field: String) -> String { input![field]!.string! }
 @MainActor
 private func names(_ p: Peanuts) -> [String?] { p.ledgers.map(\.name) }
 
+/// The figures the TS client computed for "Home", a copy of the starter sample.
+@MainActor
+private func expectFigures(_ p: Peanuts) throws {
+    let home = try #require(input?["home"])
+    let model = try #require(p.model(home["id"]!.string!))
+    #expect(model.toBeBudgeted(month: model.month) == Int(home["ready"]!.safeInteger!))
+    guard case .array(let balances)? = home["balances"], !balances.isEmpty else { Issue.record("No balances"); return }
+    let want = balances.map { b -> String in
+        guard case .array(let v) = b else { return "" }
+        return "\(v[0].string!) \(v[1].safeInteger!) \(v[2].safeInteger!)"
+    }
+    #expect(model.accounts.map { "\($0.id) \(model.balance($0.id).balance) \(model.balance($0.id).cleared)" } == want)
+}
+
 private let expected: [String?] = {
     guard case .array(let items)? = input?["ledgers"] else { return [] }
     return items.map(\.string)
@@ -34,6 +48,7 @@ struct RealServer {
             #expect(p.paired?.name == "Tim")
             #expect(names(p) == expected)
             #expect(p.ledgers.last?.id == given("waiting"))
+            try expectFigures(p)
             #expect(p.pending == 0)
             // The code is used
             await #expect(throws: Peanuts.PairError.badCode) { try await p.pair(link: link, device: "iPhone") }

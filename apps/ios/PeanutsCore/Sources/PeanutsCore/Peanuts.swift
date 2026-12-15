@@ -69,6 +69,7 @@ public final class Peanuts {
     /// The secret of the link that paired this device, until it enrolled or failed.
     @ObservationIgnored private var linkSecret: Data?
     @ObservationIgnored private var cachedLedgers: (version: Int, value: [Ledger])?
+    @ObservationIgnored private var cachedModel: (space: String, version: Int, today: String, value: LedgerModel?)?
 
     private static let reopenFirst: Duration = .seconds(5)
     private static let reopenLast: Duration = .seconds(300)
@@ -169,6 +170,16 @@ public final class Peanuts {
         guard let personal = personalSpace else { return .unknown }
         guard let publicKey = Enrollment.identityPublicKey(client.replica, personal) else { return .missing }
         return (client.keys as? LedgerKeys)?.me.encodedPublicKey == publicKey ? .ready : .enroll
+    }
+
+    /// A ledger's records and figures as of today, rebuilt as syncs arrive; nil while it can't be read.
+    public func model(_ space: String) -> LedgerModel? {
+        let v = version
+        let today = PlainDate.today()
+        if let c = cachedModel, c.space == space, c.version == v, c.today == today { return c.value }
+        let value = LedgerModel(client.replica, space: space, today: today)
+        cachedModel = (space, v, today, value)
+        return value
     }
 
     /// The ledgers this device holds, by name; those it can't read yet last.

@@ -7,6 +7,6 @@ let package = Package(
     products: [.library(name: "PeanutsCore", targets: ["PeanutsCore"])],
     targets: [
         .target(name: "PeanutsCore"),
-        .testTarget(name: "PeanutsCoreTests", dependencies: ["PeanutsCore"], exclude: ["crypto.json"]),
+        .testTarget(name: "PeanutsCoreTests", dependencies: ["PeanutsCore"], exclude: ["crypto.json", "golden"]),
     ]
 )

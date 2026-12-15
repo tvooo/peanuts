@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Cell, enrollLink, requestCode } from "@peanuts/sync";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { addEnrollment, pendingRecovery } from "@/models/identity";
+import { Ledger } from "@/models/Ledger";
+import { ledgerFileRecords } from "@/models/ledgerFile";
 import { approve, verifyPerson } from "@/models/members";
 import { createLedger } from "@/models/session";
 import { Server, TestDevice } from "./server";
@@ -40,6 +42,16 @@ async function person(who: string) {
 }
 
 const fp = (d: TestDevice) => d.session.me.fingerprint;
+/** What the phone must show of a ledger today */
+const figures = (ledger: Ledger, id: string) => ({
+  id,
+  ready: ledger.availableToBudget(new Date()),
+  balances: ledger.accounts.map((a) => [
+    a.id,
+    ledger.getAccountBalance(a),
+    ledger.getClearedAccountBalance(a),
+  ]),
+});
 const verify = (d: TestDevice, other: TestDevice) =>
   verifyPerson(d.session, other.session.me.publicKey, other.name, Date.now());
 const cells = (d: TestDevice) =>
@@ -51,7 +63,10 @@ const cells = (d: TestDevice) =>
 test("the iOS core pairs, enrolls, syncs and decrypts", async () => {
   const tim = await person("Tim");
   const ana = await person("Ana");
-  await createLedger(tim.session, "Home");
+  const starter = readFileSync(new URL("../../../samples/starter.json", import.meta.url), "utf8");
+  const records = ledgerFileRecords(JSON.parse(starter), Date.now());
+  records.set("ledger", { ...records.get("ledger"), name: "Home" });
+  const home = await createLedger(tim.session, "Home", records);
   // Ana's ledgers: Tim accepts "Trip" and not "Party"
   const trip = await createLedger(ana.session, "Trip");
   const party = await createLedger(ana.session, "Party");
@@ -86,6 +101,7 @@ test("the iOS core pairs, enrolls, syncs and decrypts", async () => {
       anaFingerprint: fp(ana),
       ledgers: ["Home", "Trip", null],
       waiting: party,
+      home: figures(new Ledger(tim.session.client, home, { me: fp(tim) }), home),
     })
   );
   const run = spawnSync(swift[0], [...swift.slice(1), "--filter", "RealServer"], {

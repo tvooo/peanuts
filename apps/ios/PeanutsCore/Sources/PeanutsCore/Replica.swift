@@ -36,6 +36,9 @@ final class Replica: @unchecked Sendable {
 
     func record(_ space: String, _ record: String) -> [String: Entry]? { spaces[space]?[record] }
 
+    /// A space's records, by ID, then field.
+    func records(_ space: String) -> [String: [String: Entry]] { spaces[space] ?? [:] }
+
     func has(_ space: String, _ record: String) -> Bool { spaces[space]?[record] != nil }
 
     /// Record IDs of a space, those of a type prefix if given.

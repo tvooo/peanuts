@@ -1,0 +1,131 @@
+import Foundation
+import Testing
+@testable import PeanutsCore
+
+/// Written by apps/web/test/ios-golden.ts (`npm run ios:golden`): cells, and what the web's `Ledger` computes from them.
+private let goldenDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "golden")
+private let space = "s_" + String(repeating: "0", count: 32)
+/// anon-budget.json's, kept out of git with it.
+private let hasAnon = FileManager.default.fileExists(atPath: goldenDir.appending(path: "anon.json").path)
+
+private extension JSON {
+    var items: [JSON] { if case .array(let a) = self { a } else { [] } }
+    subscript(i: Int) -> JSON { items[i] }
+    var int: Int { Int(safeInteger!) }
+    var pairs: [(String, JSON)] { if case .object(let p) = self { p } else { [] } }
+}
+
+private func load(_ name: String) throws -> (JSON, LedgerModel) {
+    let g = try #require(JSON.parse(try String(contentsOf: goldenDir.appending(path: "\(name).json"), encoding: .utf8)))
+    let untouched = Set(g["untouched"]!.items.compactMap(\.string))
+    let replica = Replica()
+    replica.batch {
+        for (record, fields) in g["records"]!.pairs {
+            let hlc = untouched.contains(record) ? HLC.min : "1765000000000-0000-0123456789abcdef"
+            for (field, value) in fields.pairs {
+                replica.put(Cell(space: space, record: record, field: field, value: value.text, hlc: hlc), value)
+            }
+        }
+    }
+    return (g, try #require(LedgerModel(replica, space: space, today: g["today"]!.string!)))
+}
+
+/// Where the model differs from the golden figures.
+private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
+    var out: [String] = []
+    func check<T: Equatable>(_ what: String, _ got: T, _ want: T) {
+        if got != want { out.append("\(what): got \(got), want \(want)") }
+    }
+    check("name", m.name, g["name"]!.string!)
+    check("hidden", m.hidden.sorted(), g["hidden"]!.items.map { $0.string! })
+    check("orphans", m.orphans, g["orphans"]!.int)
+
+    check("accounts", m.accounts.map(\.id), g["accounts"]!.items.map { $0[0].string! })
+    for a in g["accounts"]!.items {
+        let id = a[0].string!
+        let got = m.account(id)
+        check("account \(id)", [got?.name ?? "-", got?.type.rawValue ?? "-", "\(got?.archived ?? false)"],
+              [a[1].string!, a[2].string!, "\(a[3].bool!)"])
+        let b = m.balance(id)
+        check("balance \(id)", [b.balance, b.cleared], [a[4].int, a[5].int])
+    }
+
+    let sections = m.sections.map { s in [s.group?.id ?? "-", s.name] + s.envelopes.flatMap { [$0.id, $0.name] } }
+    let wantSections = g["sections"]!.items.map { s in
+        [s[0].string ?? "-", s[1].string!] + s[2].items.flatMap { [$0[0].string!, $0[1].string!] }
+    }
+    check("sections", sections, wantSections)
+    check("archived", m.archivedEnvelopes.map(\.id), g["archived"]!.items.map { $0.string! })
+
+    let envelopes = g["envelopes"]!.items.map { $0.string! }
+    check("envelopes", m.envelopes.map(\.id).filter { $0 != LedgerModel.inflow }, envelopes)
+    for (month, v) in g["budget"]!.pairs {
+        let index = PlainDate.month(.string(month))!
+        check("\(month) to be budgeted", m.toBeBudgeted(month: index), v[0].int)
+        let figures = m.figures(month: index)
+        if let inflow = figures[LedgerModel.inflow] {
+            check("\(month) inflow", [inflow.activity, inflow.available], v[1].items.map(\.int))
+        }
+        let b = m.breakdown(month: index)
+        let previous = m.figures(month: index - 1)[LedgerModel.inflow]?.available
+        check("\(month) breakdown", [b?.rollover, b?.inflow, b?.assigned, b?.future, b?.available],
+              [previous, figures[LedgerModel.inflow]?.activity, v[2][0].int, v[2][1].int, v[0].int])
+        for (i, id) in envelopes.enumerated() {
+            let f = figures[id]
+            check("\(month) \(id)", [f?.assigned, f?.activity, f?.available], v[3][i].items.map { Optional($0.int) })
+        }
+    }
+
+    let rows = { (r: [String]) in r.joined(separator: " | ") }
+    var want: [String: [String]] = [:]
+    for r in g["register"]!.items {
+        let fields = [r[1].string!, r[2].string ?? "-", r[3].string!, r[4].string!, r[5].string!, "\(r[6].int)", "\(r[7].bool!)",
+                      "\(r[8].bool!)"]
+        want[r[0].string!, default: []].append(rows(fields))
+    }
+    for a in m.accounts {
+        let got = m.register(a.id).map { r in
+            rows([r.id, r.date ?? "-", r.payee, r.envelope, r.note, "\(r.amount)", "\(r.cleared)", "\(r.incomplete)"])
+        }
+        let expected = want[a.id] ?? []
+        if got != expected {
+            let first = zip(got, expected).first { $0 != $1 }
+            out.append("register \(a.id): \(got.count) rows, want \(expected.count); first difference: \(first.map { "\($0.0) ≠ \($0.1)" } ?? "-")")
+        }
+    }
+    return out
+}
+
+@Suite struct LedgerTests {
+    @Test(arguments: ["starter", "solo", "household", "edge"])
+    func golden(_ name: String) throws {
+        let (g, model) = try load(name)
+        let found = differences(g, model)
+        #expect(found.isEmpty, "\(found.count) differences: \(found.prefix(10).joined(separator: "\n"))")
+    }
+
+    @Test(.enabled(if: hasAnon))
+    func anon() throws {
+        let (g, model) = try load("anon")
+        let found = differences(g, model)
+        #expect(found.isEmpty, "\(found.count) differences: \(found.prefix(10).joined(separator: "\n"))")
+    }
+
+    @Test func currency() {
+        #expect(formatCurrency(0) == "0,00 €")
+        #expect(formatCurrency(5) == "0,05 €")
+        #expect(formatCurrency(-123_456) == "-1.234,56 €")
+        #expect(formatCurrency(100_000_000) == "1.000.000,00 €")
+        #expect(formatCurrency(-99) == "-0,99 €")
+    }
+
+    @Test func plainDates() {
+        #expect(PlainDate.date(.string("2024-02-29")) == "2024-02-29")
+        #expect(PlainDate.date(.string("2026-02-29")) == nil)
+        #expect(PlainDate.date(.string("0099-01-01")) == nil)
+        #expect(PlainDate.month(.string("0050-03")) == 1950 * 12 + 2)
+        #expect(PlainDate.string(PlainDate.day("2026-12-09")) == "2026-12-09")
+        #expect(PlainDate.weekday(PlainDate.day("2026-12-07")) == 1)
+        #expect(PlainDate.monthString(2026 * 12 + 11) == "2026-12")
+    }
+}

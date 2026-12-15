@@ -1,7 +1,7 @@
 import PeanutsCore
 import SwiftUI
 
-/// The ledgers this iPhone holds, by name.
+/// The ledgers this iPhone holds, by name; each opens its budget and accounts.
 struct LedgersView: View {
     @Environment(Peanuts.self) private var peanuts
     @State private var settings = false
@@ -21,7 +21,11 @@ struct LedgersView: View {
                 }
                 Section {
                     ForEach(readable) { ledger in
-                        Text(ledger.name!.isEmpty ? "Untitled" : ledger.name!).font(.pnBody)
+                        NavigationLink {
+                            LedgerView(space: ledger.id)
+                        } label: {
+                            Text(ledger.name!.isEmpty ? "Untitled" : ledger.name!).font(.pnBody)
+                        }
                     }
                     if readable.isEmpty {
                         Text(peanuts.phase == .syncing ? "Syncing…" : "No ledgers yet.").font(.pnBody).foregroundStyle(Color.pnInkMuted)

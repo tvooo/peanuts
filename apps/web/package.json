@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:devices": "vitest run -c vitest.devices.config.ts",
-    "test:ios": "vitest run -c vitest.ios.config.ts"
+    "test:ios": "vitest run -c vitest.ios.config.ts",
+    "ios:golden": "vitest run -c vitest.golden.config.ts"
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",

@@ -1,11 +1,12 @@
 # Peanuts for iOS
 
-SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. Read-only: it pairs, enrolls and lists ledgers by name.
+SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. Read-only: it pairs and enrolls, then shows each ledger's budget by month and its accounts with their transactions, updating as syncs arrive.
 
 ```
 xcodegen generate --spec apps/ios/project.yml          # after adding or removing files
 swift test --package-path apps/ios/PeanutsCore         # core tests
 npm run test:ios                                       # the core against the real server, with data from the TS client
+npm run ios:golden                                     # regenerates the figures the core's ledger tests compare against
 xcodebuild -project apps/ios/Peanuts.xcodeproj -scheme Peanuts -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 

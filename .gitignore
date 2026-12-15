@@ -42,5 +42,6 @@ next-env.d.ts
 # local working files
 .claude/worktrees/
 anon-budget.json
+apps/ios/PeanutsCore/Tests/PeanutsCoreTests/golden/anon.json
 SECURITY_ANALYSIS.md
 .vscode/
