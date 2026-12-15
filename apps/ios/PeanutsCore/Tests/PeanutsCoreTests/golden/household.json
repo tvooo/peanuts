@@ -19,12 +19,12 @@
 ],
 "orphans": 0,
 "accounts": [
-["a_add4903769d8064445c0ffb7b5e78e85","Joint checking","budget",false,1444162,1515291],
-["a_a68b2f457d42a8c7c7c57c9448f5f573","Joint credit card","budget",false,-48378,-41517],
-["a_3246ce469eabb48583f67940f24d11f1","Cash","budget",false,39405,41905],
-["a_aa74d85cc6ee950ded85f00dc43209f2","Postbank","budget",true,0,0],
-["a_dcf967b08e6f43a7559b549e214a0d7c","Mortgage","tracking",false,-23548656,-23548656],
-["a_d77b4a93b639b5e52584ec8f09761174","Tagesgeld","tracking",false,5037146,5037146]
+["a_add4903769d8064445c0ffb7b5e78e85","Joint checking","budget",false,1444162,1515291,0],
+["a_a68b2f457d42a8c7c7c57c9448f5f573","Joint credit card","budget",false,-48378,-41517,0],
+["a_3246ce469eabb48583f67940f24d11f1","Cash","budget",false,39405,41905,0],
+["a_aa74d85cc6ee950ded85f00dc43209f2","Postbank","budget",true,0,0,0],
+["a_dcf967b08e6f43a7559b549e214a0d7c","Mortgage","tracking",false,-23548656,-23548656,0],
+["a_d77b4a93b639b5e52584ec8f09761174","Tagesgeld","tracking",false,5037146,5037146,0]
 ],
 "sections": [
 ["g_ba276a979a0036167896598298762157","Home",[["b_80616a3aa50101932860d22b708c0ad6","Mortgage payment"],["b_6d91e242aa3da6ab944383138da95945","Utilities"],["b_ea1bdd47388e982698e4d4cdf5b6b1e0","Household help"],["b_f11a4fed322a6996d603ee1ab28fc636","Repairs"]]],

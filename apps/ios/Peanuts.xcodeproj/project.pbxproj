@@ -17,6 +17,7 @@
 		A6248D023477F21358FE3286 /* PeanutsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8243370AF5C73435DC2759F0 /* PeanutsApp.swift */; };
 		A99F3B952187BDCDD6E59701 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47B396423B83DC1333EC1144 /* SettingsView.swift */; };
 		AF1FB221DB6B0F855372FAAE /* AccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FBFD36BB088B1925B1DFC9 /* AccountsView.swift */; };
+		B3242E72F860D33473ACB1C8 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C62053F1C6FF2C7008A898F /* DashboardView.swift */; };
 		E89DC238F5C15EB1873BBD8F /* PeanutsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1D4C11C2611DF963C7F146F2 /* PeanutsCore */; };
 		EA892EAB60ADF4F9C6B65E0A /* EnvelopeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90A24599FF99AE278D4233A /* EnvelopeView.swift */; };
 		EDF1C3B0E21D48519F954BB3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3117FB8416B3B04D3D7B7F3D /* Assets.xcassets */; };
@@ -30,6 +31,7 @@
 		35328F30C576449642DFFECF /* Pairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pairing.swift; sourceTree = "<group>"; };
 		3A17EAADDC44D7DC57843AA7 /* ScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerView.swift; sourceTree = "<group>"; };
 		47B396423B83DC1333EC1144 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		5C62053F1C6FF2C7008A898F /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		6076E577A37605307F79B0FA /* PeanutsCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PeanutsCore; path = PeanutsCore; sourceTree = SOURCE_ROOT; };
 		6298798C2831891ED4DC768D /* BudgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetView.swift; sourceTree = "<group>"; };
 		67FBFD36BB088B1925B1DFC9 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
@@ -71,6 +73,7 @@
 				3117FB8416B3B04D3D7B7F3D /* Assets.xcassets */,
 				6298798C2831891ED4DC768D /* BudgetView.swift */,
 				1269430503F74B7721E0072D /* ContentView.swift */,
+				5C62053F1C6FF2C7008A898F /* DashboardView.swift */,
 				E90A24599FF99AE278D4233A /* EnvelopeView.swift */,
 				9284C91CEB41E9AB9A236F07 /* Info.plist */,
 				D7FFAD0F5331C04A7B52535D /* LedgersView.swift */,
@@ -102,7 +105,7 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		"TEMP_C7B7131C-FF40-43CF-850B-DB0A5324E0AB" /* .claude */ = {
+		"TEMP_5BF21CF3-B922-440C-B4CF-2BB08AB4F625" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -188,6 +191,7 @@
 				AF1FB221DB6B0F855372FAAE /* AccountsView.swift in Sources */,
 				F74F1E505B6AE78DE634A5A5 /* BudgetView.swift in Sources */,
 				288BA315FC34D8B153069511 /* ContentView.swift in Sources */,
+				B3242E72F860D33473ACB1C8 /* DashboardView.swift in Sources */,
 				EA892EAB60ADF4F9C6B65E0A /* EnvelopeView.swift in Sources */,
 				76807078A9DB7A3D7AA7D58A /* LedgerView.swift in Sources */,
 				96B134AD5003BC25017897F1 /* LedgersView.swift in Sources */,

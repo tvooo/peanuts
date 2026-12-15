@@ -9,9 +9,9 @@
 ],
 "orphans": 0,
 "accounts": [
-["a_add4903769d8064445c0ffb7b5e78e85","Girokonto","budget",false,144786,174586],
-["a_a68b2f457d42a8c7c7c57c9448f5f573","Old wallet","budget",true,0,0],
-["a_3246ce469eabb48583f67940f24d11f1","Pension fund","tracking",false,321240,311240]
+["a_add4903769d8064445c0ffb7b5e78e85","Girokonto","budget",false,144786,174586,1],
+["a_a68b2f457d42a8c7c7c57c9448f5f573","Old wallet","budget",true,0,0,0],
+["a_3246ce469eabb48583f67940f24d11f1","Pension fund","tracking",false,321240,311240,0]
 ],
 "sections": [
 ["g_916b7bafc709d81faf339ea9e7e0da46","Bills",[["b_d04566ed59569e0b865732e143893c24","Rent"],["b_1280e12a5ebedb28985f03a2d639a927","Phone"]]],

@@ -273,6 +273,7 @@ function golden({ ledger, session, space }: Imported) {
       a.archived,
       ledger.getAccountBalance(a),
       ledger.getClearedAccountBalance(a),
+      a.uncategorizedTransactionCount,
     ]),
     sections,
     archived: ledger.archivedBudgets.map((b) => b.id),

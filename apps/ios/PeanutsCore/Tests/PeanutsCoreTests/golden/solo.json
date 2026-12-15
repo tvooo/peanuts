@@ -15,10 +15,10 @@
 ],
 "orphans": 0,
 "accounts": [
-["a_add4903769d8064445c0ffb7b5e78e85","Checking","budget",false,1095009,1147146],
-["a_a68b2f457d42a8c7c7c57c9448f5f573","Credit card","budget",false,-9005,-19796],
-["a_3246ce469eabb48583f67940f24d11f1","Savings","tracking",false,3766959,3766959],
-["a_aa74d85cc6ee950ded85f00dc43209f2","ETF depot","tracking",false,1062156,1052156]
+["a_add4903769d8064445c0ffb7b5e78e85","Checking","budget",false,1095009,1147146,0],
+["a_a68b2f457d42a8c7c7c57c9448f5f573","Credit card","budget",false,-9005,-19796,0],
+["a_3246ce469eabb48583f67940f24d11f1","Savings","tracking",false,3766959,3766959,0],
+["a_aa74d85cc6ee950ded85f00dc43209f2","ETF depot","tracking",false,1062156,1052156,0]
 ],
 "sections": [
 ["g_d87e58e41fdf8a3767d6bf4f7f6e700e","Fixed costs",[["b_1280e12a5ebedb28985f03a2d639a927","Rent"],["b_d5828fbe7c460d67beb3cb6fe7ffa5b4","Utilities"],["b_80616a3aa50101932860d22b708c0ad6","Internet & phone"],["b_6d91e242aa3da6ab944383138da95945","Insurance"]]],

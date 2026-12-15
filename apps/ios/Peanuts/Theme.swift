@@ -23,6 +23,7 @@ extension Color {
     static let pnNegative = Color(hex: 0xD9473F)
     static let pnNegativeInk = Color(hex: 0x9B2620)
     static let pnIssueFill = Color(hex: 0xFCEBCB)
+    static let pnIssue = Color(hex: 0xE89B1C)
     static let pnIssueInk = Color(hex: 0x8A5300)
 
     init(hex: UInt32) {

@@ -102,6 +102,8 @@ public final class LedgerModel {
         public let isFuture: Bool
         /// A transaction without a payee, or in a budget account but without an envelope.
         public let incomplete: Bool
+        /// A transaction in a budget account with money in no envelope; blank ones aside.
+        public let uncategorized: Bool
         let created: Int
     }
 
@@ -139,6 +141,7 @@ public final class LedgerModel {
     private var balanceCache: [String: (balance: Int, cleared: Int)]?
     /// Transactions and transfers up to today, by month index.
     private var entriesByMonth: [Int: Entries]?
+    private var uncategorizedCache: [String: Int]?
 
     private struct Entries {
         var transactions: [Transaction] = []
@@ -429,10 +432,11 @@ public final class LedgerModel {
             } else {
                 envelope = ""
             }
+            let uncategorized = a.type == .budget && Self.lacksEnvelope(t)
             let incomplete = t.payee == nil || a.type == .budget && (t.postings.isEmpty || t.postings.contains { $0.envelope == nil })
             rows.append(Row(id: t.id, kind: .transaction, date: t.date, payee: t.payee.flatMap { payees[$0] } ?? "",
                             account: a.name, envelope: envelope, note: t.postings.count > 1 ? "" : t.postings.first?.note ?? "", amount: t.amount,
-                            cleared: t.cleared, isFuture: isFuture(t.date), incomplete: incomplete, created: t.created))
+                            cleared: t.cleared, isFuture: isFuture(t.date), incomplete: incomplete, uncategorized: uncategorized, created: t.created))
         }
         for t in transfers where t.from == account || t.to == account {
             let inbound = t.to == account
@@ -441,7 +445,7 @@ public final class LedgerModel {
             let envelope = crossType ? t.envelope.map { envelopeById[$0]!.name } ?? "Uncategorized" : "Transfer"
             rows.append(Row(id: t.id, kind: .transfer, date: t.date, payee: other.name, account: a.name, envelope: envelope, note: t.note,
                             amount: inbound ? t.amount : -t.amount, cleared: inbound ? t.toCleared : t.fromCleared,
-                            isFuture: isFuture(t.date), incomplete: false, created: t.created))
+                            isFuture: isFuture(t.date), incomplete: false, uncategorized: false, created: t.created))
         }
         return rows.sorted(by: Self.newestFirst)
     }
@@ -469,7 +473,7 @@ public final class LedgerModel {
             rows.append(Row(id: t.id, kind: .transaction, date: t.date, payee: t.payee.flatMap { payees[$0] } ?? "",
                             account: accountById[t.account]!.name, envelope: "", note: postings.count == 1 ? postings[0].note : "",
                             amount: postings.reduce(0) { $0 + $1.amount }, cleared: t.cleared, isFuture: false,
-                            incomplete: t.payee == nil, created: t.created))
+                            incomplete: t.payee == nil, uncategorized: false, created: t.created))
         }
         for t in entries.transfers where (t.envelope ?? inflow) == envelope {
             let from = accountById[t.from]!, to = accountById[t.to]!
@@ -478,9 +482,27 @@ public final class LedgerModel {
             rows.append(Row(id: t.id, kind: .transfer, date: t.date, payee: other.name, account: budget.name, envelope: "",
                             note: t.note, amount: to.type == .budget ? t.amount : -t.amount,
                             cleared: to.type == .budget ? t.toCleared : t.fromCleared, isFuture: false, incomplete: false,
-                            created: t.created))
+                            uncategorized: false, created: t.created))
         }
         return rows.sorted(by: Self.newestFirst)
+    }
+
+    /// How many of an account's transactions are uncategorized, upcoming ones too: what the web's dashboard counts.
+    public func uncategorized(_ account: String) -> Int {
+        if uncategorizedCache == nil {
+            var all: [String: Int] = [:]
+            for t in transactions where accountById[t.account]!.type == .budget && Self.lacksEnvelope(t) {
+                all[t.account, default: 0] += 1
+            }
+            uncategorizedCache = all
+        }
+        return uncategorizedCache![account] ?? 0
+    }
+
+    /// Money in no envelope, unless nothing was entered at all.
+    private static func lacksEnvelope(_ t: Transaction) -> Bool {
+        let blank = t.payee == nil && t.postings.allSatisfy { $0.envelope == nil && $0.amount == 0 && $0.note.isEmpty }
+        return !blank && (t.postings.isEmpty || t.postings.contains { $0.envelope == nil })
     }
 
     static func newestFirst(_ a: Row, _ b: Row) -> Bool {

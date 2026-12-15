@@ -65,11 +65,13 @@ struct AccountsView: View {
     }
 }
 
-/// An account's transactions and transfers, newest first: what's upcoming, folded away, then by day.
+/// An account's transactions and transfers, newest first: what's upcoming, folded away, then by day. Or only its
+/// uncategorized transactions, by day.
 struct RegisterView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
     let account: String
+    var uncategorized = false
     @AppStorage("showUpcoming") private var showUpcoming = false
 
     var body: some View {
@@ -78,15 +80,22 @@ struct RegisterView: View {
         List {
             if let model, let a {
                 let balance = model.balance(a.id)
-                let rows = model.register(a.id)
-                let upcoming = rows.filter(\.isFuture)
-                Section {
-                    HStack(spacing: 24) {
-                        figure("Balance", balance.balance)
-                        figure("Cleared", balance.cleared)
+                let rows = uncategorized ? model.register(a.id).filter(\.uncategorized) : model.register(a.id)
+                let upcoming = uncategorized ? [] : rows.filter(\.isFuture)
+                if !uncategorized {
+                    Section {
+                        HStack(spacing: 24) {
+                            figure("Balance", balance.balance)
+                            figure("Cleared", balance.cleared)
+                        }
+                        .listRowInsets(.horizontal, ListInset.horizontal)
+                        .listRowSeparator(.hidden)
                     }
-                    .listRowInsets(.horizontal, ListInset.horizontal)
-                    .listRowSeparator(.hidden)
+                } else if rows.isEmpty {
+                    Text("Everything is categorized.")
+                        .font(.pnBody)
+                        .foregroundStyle(Color.pnInkMuted)
+                        .listRowInsets(.horizontal, ListInset.horizontal)
                 }
                 if !upcoming.isEmpty {
                     Section {
@@ -99,7 +108,7 @@ struct RegisterView: View {
                         }
                     }
                 }
-                ForEach(days(rows.filter { !$0.isFuture })) { day in
+                ForEach(days(uncategorized ? rows : rows.filter { !$0.isFuture })) { day in
                     Section {
                         ForEach(day.rows) { EntryRow(row: $0, detail: $0.envelope) }
                     } header: {
@@ -118,7 +127,8 @@ struct RegisterView: View {
                                        description: Text("It was deleted on another device."))
             }
         }
-        .navigationTitle(a?.name ?? "Account")
+        .navigationTitle(uncategorized ? "Uncategorized" : a?.name ?? "Account")
+        .navigationSubtitle(uncategorized ? a?.name ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await peanuts.sync() }
     }

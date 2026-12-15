@@ -48,6 +48,7 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
               [a[1].string!, a[2].string!, "\(a[3].bool!)"])
         let b = m.balance(id)
         check("balance \(id)", [b.balance, b.cleared], [a[4].int, a[5].int])
+        check("uncategorized \(id)", [m.uncategorized(id), m.register(id).count(where: \.uncategorized)], [a[6].int, a[6].int])
     }
 
     let sections = m.sections.map { s in [s.group?.id ?? "-", s.name] + s.envelopes.flatMap { [$0.id, $0.name] } }

@@ -1,12 +1,13 @@
 import PeanutsCore
 import SwiftUI
 
-/// A ledger: its budget by month and its accounts, each tab with its own navigation. Read-only; updates as syncs arrive.
+/// A ledger: a dashboard, its budget by month and its accounts, each tab with its own navigation. Read-only; updates as
+/// syncs arrive.
 struct LedgerView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
     @Binding var current: String
-    @State private var page = Page.budget
+    @State private var page = Page.dashboard
     /// The month shown, as a month index; nil is today's.
     @State private var month: Int?
     @State private var switching = false
@@ -14,13 +15,21 @@ struct LedgerView: View {
     @State private var picked: String?
     @State private var settings = false
 
-    enum Page { case budget, accounts }
+    enum Page { case dashboard, budget, accounts }
 
     var body: some View {
         let model = peanuts.model(space)
         Group {
             if let model {
                 TabView(selection: $page) {
+                    Tab("Dashboard", systemImage: "gauge.with.dots.needle.67percent", value: Page.dashboard) {
+                        NavigationStack {
+                            chrome(DashboardView(space: space, model: model) {
+                                month = nil
+                                page = .budget
+                            }, model)
+                        }
+                    }
                     Tab("Budget", systemImage: "wallet.bifold", value: Page.budget) {
                         NavigationStack { chrome(BudgetView(space: space, model: model, month: $month), model) }
                     }
