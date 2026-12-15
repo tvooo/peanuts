@@ -1,40 +1,51 @@
 import PeanutsCore
 import SwiftUI
 
-/// A month of the budget, grouped and ordered as on the web: what's left to assign, then each envelope's assigned,
-/// activity and available.
+/// A month of the budget, grouped and ordered as on the web: what's left to assign, then each envelope's available.
+/// An envelope opens its details.
 struct BudgetView: View {
+    let space: String
     let model: LedgerModel
     @Binding var month: Int?
     @State private var showArchived = false
+    /// Collapsed groups' IDs, space-separated; `-` is No group. Kept on this iPhone, not in the ledger.
+    @AppStorage("collapsedGroups") private var collapsed = ""
 
     var body: some View {
         let m = month ?? model.month
         let figures = model.figures(month: m)
         let archived = model.archivedEnvelopes
+        let folded = Set(collapsed.split(separator: " ").map(String.init))
         List {
             Section {
                 header(m)
             }
             ForEach(model.sections) { section in
+                let key = section.group?.id ?? "-"
                 Section {
-                    GroupRow(section: section, figures: figures)
-                    ForEach(section.envelopes) { e in
-                        EnvelopeRow(name: e.name, figures: figures[e.id] ?? .init())
+                    if !folded.contains(key) {
+                        ForEach(section.envelopes) { row($0, m, figures) }
+                    }
+                } header: {
+                    CollapsibleHeader(section.name, collapsed: folded.contains(key)) {
+                        collapsed = folded.symmetricDifference([key]).sorted().joined(separator: " ")
+                    } trailing: {
+                        Text(formatCurrency(section.envelopes.reduce(0) { $0 + (figures[$1.id]?.available ?? 0) }))
+                            .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.pnInkMuted)
+                            .padding(.horizontal, 8)
                     }
                 }
             }
             if !archived.isEmpty {
                 Section {
-                    Button(showArchived ? "Hide archived (\(archived.count))" : "Show archived (\(archived.count))") {
-                        showArchived.toggle()
-                    }
-                    .font(.pnMeta)
-                    .foregroundStyle(Color.pnInkMuted)
                     if showArchived {
-                        ForEach(archived) { e in
-                            EnvelopeRow(name: e.name, figures: figures[e.id] ?? .init())
-                        }
+                        ForEach(archived) { row($0, m, figures) }
+                    }
+                } header: {
+                    CollapsibleHeader("Archived", collapsed: !showArchived) { showArchived.toggle() } trailing: {
+                        Text("\(archived.count)").font(.pnMeta).foregroundStyle(Color.pnInkMuted)
                     }
                 }
             }
@@ -42,6 +53,20 @@ struct BudgetView: View {
         .listStyle(.plain)
         .listSectionSpacing(0)
         .scrollContentBackground(.hidden)
+    }
+
+    private func row(_ envelope: LedgerModel.Envelope, _ month: Int, _ figures: [String: LedgerModel.Figures]) -> some View {
+        NavigationLink {
+            EnvelopeView(space: space, envelope: envelope.id, month: month)
+        } label: {
+            HStack {
+                Text(envelope.name).font(.pnBody).foregroundStyle(Color.pnInk).lineLimit(1)
+                Spacer()
+                AvailableChip(cents: figures[envelope.id]?.available ?? 0)
+            }
+        }
+        .listRowInsets(.horizontal, ListInset.horizontal)
+        .listRowBackground(Color.pnSurface)
     }
 
     private func header(_ m: Int) -> some View {
@@ -67,6 +92,7 @@ struct BudgetView: View {
             }
         }
         .padding(.vertical, 4)
+        .listRowInsets(.horizontal, ListInset.horizontal)
         .listRowSeparator(.hidden)
     }
 }
@@ -113,67 +139,5 @@ private struct ToBeBudgeted: View {
             Spacer()
             Text(value).monospacedDigit().foregroundStyle(tone)
         }
-    }
-}
-
-/// An envelope group's name and totals, tinted.
-private struct GroupRow: View {
-    let section: LedgerModel.Section
-    let figures: [String: LedgerModel.Figures]
-
-    var body: some View {
-        let total = section.envelopes.reduce(into: LedgerModel.Figures()) { sum, e in
-            let f = figures[e.id] ?? .init()
-            sum.assigned += f.assigned
-            sum.activity += f.activity
-            sum.available += f.available
-        }
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(section.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.pnInk)
-                Meta(figures: total)
-            }
-            Spacer()
-            Text(formatCurrency(total.available))
-                .font(.system(size: 14, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Color.pnInkMuted)
-                .padding(.horizontal, 8)
-        }
-        .listRowBackground(Color.pnSubtle)
-    }
-}
-
-private struct EnvelopeRow: View {
-    let name: String
-    let figures: LedgerModel.Figures
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.pnBody).foregroundStyle(Color.pnInk).lineLimit(1)
-                Meta(figures: figures)
-            }
-            Spacer()
-            AvailableChip(cents: figures.available)
-        }
-        .listRowBackground(Color.pnSurface)
-    }
-}
-
-/// Assigned and activity, under a name.
-private struct Meta: View {
-    let figures: LedgerModel.Figures
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("Assigned").foregroundStyle(Color.pnInkMuted)
-            Amount(cents: figures.assigned)
-            Text("·").foregroundStyle(Color.pnInkFaint)
-            Text("Activity").foregroundStyle(Color.pnInkMuted)
-            Amount(cents: figures.activity)
-        }
-        .font(.pnMeta)
-        .lineLimit(1)
     }
 }

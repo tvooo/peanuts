@@ -5,12 +5,14 @@ import SwiftUI
 struct PeanutsApp: App {
     @State private var peanuts: Peanuts?
     @State private var failure: String?
+    /// A link from Add a device… that opened the app, until it's handled.
+    @State private var link: Enrollment.Link?
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if let peanuts {
-                    ContentView().environment(peanuts)
+                    ContentView(link: $link).environment(peanuts)
                 } else if let failure {
                     ContentUnavailableView("Can’t Open Data", systemImage: "exclamationmark.triangle", description: Text(failure))
                 } else {
@@ -23,6 +25,9 @@ struct PeanutsApp: App {
             .tint(.pnSelection)
             .preferredColorScheme(.light)
             .task { await open() }
+            .onOpenURL { url in
+                if let parsed = Enrollment.parse(url.absoluteString) { link = parsed }
+            }
         }
     }
 

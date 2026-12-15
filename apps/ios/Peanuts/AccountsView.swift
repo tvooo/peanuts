@@ -65,11 +65,12 @@ struct AccountsView: View {
     }
 }
 
-/// An account's transactions and transfers, newest first.
+/// An account's transactions and transfers, newest first: what's upcoming, folded away, then by day.
 struct RegisterView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
     let account: String
+    @AppStorage("showUpcoming") private var showUpcoming = false
 
     var body: some View {
         let model = peanuts.model(space)
@@ -77,19 +78,38 @@ struct RegisterView: View {
         List {
             if let model, let a {
                 let balance = model.balance(a.id)
+                let rows = model.register(a.id)
+                let upcoming = rows.filter(\.isFuture)
                 Section {
                     HStack(spacing: 24) {
                         figure("Balance", balance.balance)
                         figure("Cleared", balance.cleared)
                     }
+                    .listRowInsets(.horizontal, ListInset.horizontal)
                     .listRowSeparator(.hidden)
                 }
-                Section {
-                    ForEach(model.register(a.id)) { EntryRow(row: $0) }
+                if !upcoming.isEmpty {
+                    Section {
+                        if showUpcoming {
+                            ForEach(upcoming) { EntryRow(row: $0, detail: $0.envelope, dated: true) }
+                        }
+                    } header: {
+                        CollapsibleHeader("Upcoming", collapsed: !showUpcoming) { showUpcoming.toggle() } trailing: {
+                            Text("\(upcoming.count)").font(.pnMeta).foregroundStyle(Color.pnInkMuted)
+                        }
+                    }
+                }
+                ForEach(days(rows.filter { !$0.isFuture })) { day in
+                    Section {
+                        ForEach(day.rows) { EntryRow(row: $0, detail: $0.envelope) }
+                    } header: {
+                        SectionBand { Label12(dayLabel(day.date, today: model.today)) }
+                    }
                 }
             }
         }
         .listStyle(.plain)
+        .listSectionSpacing(0)
         .scrollContentBackground(.hidden)
         .background(Color.pnSurface)
         .overlay {
@@ -103,6 +123,25 @@ struct RegisterView: View {
         .refreshable { await peanuts.sync() }
     }
 
+    private struct Day: Identifiable {
+        let date: String?
+        var rows: [LedgerModel.Row]
+        var id: String { date ?? "" }
+    }
+
+    /// Rows in a row on the same date, together.
+    private func days(_ rows: [LedgerModel.Row]) -> [Day] {
+        var out: [Day] = []
+        for r in rows {
+            if let last = out.last, last.date == r.date {
+                out[out.count - 1].rows.append(r)
+            } else {
+                out.append(Day(date: r.date, rows: [r]))
+            }
+        }
+        return out
+    }
+
     private func figure(_ label: String, _ cents: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label12(label)
@@ -114,15 +153,19 @@ struct RegisterView: View {
     }
 }
 
-/// One transaction or transfer: who, when, which envelope, how much, and whether it cleared.
-private struct EntryRow: View {
+/// One transaction or transfer: who, which envelope or account, how much, and whether it cleared.
+struct EntryRow: View {
     let row: LedgerModel.Row
+    /// Where the money went or came from: an envelope or an account.
+    let detail: String
+    /// Whether to show its date, where no header does.
+    var dated = false
 
     var body: some View {
         let ink = row.isFuture ? Color.pnInkFaint : Color.pnInk
         let muted = row.isFuture ? Color.pnInkFaint : Color.pnInkMuted
         let title = row.payee.isEmpty ? row.note : row.payee
-        let meta = [dateLabel(row.date), row.envelope, row.payee.isEmpty ? "" : row.note].filter { !$0.isEmpty }
+        let meta = [dated ? dateLabel(row.date) : "", detail, row.payee.isEmpty ? "" : row.note].filter { !$0.isEmpty }
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -134,11 +177,13 @@ private struct EntryRow: View {
                         .foregroundStyle(title.isEmpty ? Color.pnInkFaint : ink)
                         .lineLimit(1)
                 }
-                Text(meta.joined(separator: " · "))
-                    .font(.pnMeta)
-                    .italic(row.kind == .transfer)
-                    .foregroundStyle(muted)
-                    .lineLimit(1)
+                if !meta.isEmpty {
+                    Text(meta.joined(separator: " · "))
+                        .font(.pnMeta)
+                        .italic(row.kind == .transfer)
+                        .foregroundStyle(muted)
+                        .lineLimit(1)
+                }
             }
             Spacer()
             Amount(cents: row.amount, inflow: true, faint: row.isFuture)
@@ -148,6 +193,7 @@ private struct EntryRow: View {
                 .foregroundStyle(row.cleared ? Color.pnPositive : Color.pnInkFaint)
                 .accessibilityLabel(row.cleared ? "Cleared" : "Not cleared")
         }
+        .listRowInsets(.horizontal, ListInset.horizontal)
         .listRowBackground(row.incomplete ? Color.pnIssueFill : Color.pnSurface)
     }
 }

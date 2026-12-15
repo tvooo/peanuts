@@ -74,6 +74,10 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
             let f = figures[id]
             check("\(month) \(id)", [f?.assigned, f?.activity, f?.available], v[3][i].items.map { Optional($0.int) })
         }
+        for id in envelopes + [LedgerModel.inflow] where figures[id] != nil {
+            check("\(month) \(id) activity rows", m.activity(envelope: id, month: index).reduce(0) { $0 + $1.amount },
+                  figures[id]!.activity)
+        }
     }
 
     let rows = { (r: [String]) in r.joined(separator: " | ") }

@@ -18,6 +18,7 @@
 		A99F3B952187BDCDD6E59701 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47B396423B83DC1333EC1144 /* SettingsView.swift */; };
 		AF1FB221DB6B0F855372FAAE /* AccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FBFD36BB088B1925B1DFC9 /* AccountsView.swift */; };
 		E89DC238F5C15EB1873BBD8F /* PeanutsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1D4C11C2611DF963C7F146F2 /* PeanutsCore */; };
+		EA892EAB60ADF4F9C6B65E0A /* EnvelopeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90A24599FF99AE278D4233A /* EnvelopeView.swift */; };
 		EDF1C3B0E21D48519F954BB3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3117FB8416B3B04D3D7B7F3D /* Assets.xcassets */; };
 		F74F1E505B6AE78DE634A5A5 /* BudgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6298798C2831891ED4DC768D /* BudgetView.swift */; };
 /* End PBXBuildFile section */
@@ -34,9 +35,11 @@
 		67FBFD36BB088B1925B1DFC9 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
 		69BC129933EC67949D9D19F9 /* LedgerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerView.swift; sourceTree = "<group>"; };
 		8243370AF5C73435DC2759F0 /* PeanutsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeanutsApp.swift; sourceTree = "<group>"; };
+		842737FF308770D594E725E7 /* Peanuts.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Peanuts.entitlements; sourceTree = "<group>"; };
 		9284C91CEB41E9AB9A236F07 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		98DA652930730F21D0404CEE /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
 		D7FFAD0F5331C04A7B52535D /* LedgersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgersView.swift; sourceTree = "<group>"; };
+		E90A24599FF99AE278D4233A /* EnvelopeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnvelopeView.swift; sourceTree = "<group>"; };
 		F115AC52317C668975999C32 /* Peanuts.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Peanuts.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -68,10 +71,12 @@
 				3117FB8416B3B04D3D7B7F3D /* Assets.xcassets */,
 				6298798C2831891ED4DC768D /* BudgetView.swift */,
 				1269430503F74B7721E0072D /* ContentView.swift */,
+				E90A24599FF99AE278D4233A /* EnvelopeView.swift */,
 				9284C91CEB41E9AB9A236F07 /* Info.plist */,
 				D7FFAD0F5331C04A7B52535D /* LedgersView.swift */,
 				69BC129933EC67949D9D19F9 /* LedgerView.swift */,
 				35328F30C576449642DFFECF /* Pairing.swift */,
+				842737FF308770D594E725E7 /* Peanuts.entitlements */,
 				8243370AF5C73435DC2759F0 /* PeanutsApp.swift */,
 				3A17EAADDC44D7DC57843AA7 /* ScannerView.swift */,
 				47B396423B83DC1333EC1144 /* SettingsView.swift */,
@@ -95,6 +100,13 @@
 				F115AC52317C668975999C32 /* Peanuts.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		"TEMP_C7B7131C-FF40-43CF-850B-DB0A5324E0AB" /* .claude */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = .claude;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -176,6 +188,7 @@
 				AF1FB221DB6B0F855372FAAE /* AccountsView.swift in Sources */,
 				F74F1E505B6AE78DE634A5A5 /* BudgetView.swift in Sources */,
 				288BA315FC34D8B153069511 /* ContentView.swift in Sources */,
+				EA892EAB60ADF4F9C6B65E0A /* EnvelopeView.swift in Sources */,
 				76807078A9DB7A3D7AA7D58A /* LedgerView.swift in Sources */,
 				96B134AD5003BC25017897F1 /* LedgersView.swift in Sources */,
 				6F4A4591FBDF0102A69B0F9E /* Pairing.swift in Sources */,
@@ -313,6 +326,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Peanuts/Peanuts.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -338,6 +352,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Peanuts/Peanuts.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;

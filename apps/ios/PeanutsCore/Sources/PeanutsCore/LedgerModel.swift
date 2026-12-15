@@ -92,6 +92,8 @@ public final class LedgerModel {
         public let date: String?
         /// The payee, or for a transfer the other account.
         public let payee: String
+        /// The account it's in.
+        public let account: String
         /// The envelope, "Inflow", "Split (n)", "Transfer" or "Uncategorized"; empty where there's none.
         public let envelope: String
         public let note: String
@@ -135,6 +137,13 @@ public final class LedgerModel {
     private let effects: [(month: Int, envelope: String, amount: Int)]
     private var monthCache: [Int: [String: Figures]] = [:]
     private var balanceCache: [String: (balance: Int, cleared: Int)]?
+    /// Transactions and transfers up to today, by month index.
+    private var entriesByMonth: [Int: Entries]?
+
+    private struct Entries {
+        var transactions: [Transaction] = []
+        var transfers: [Transfer] = []
+    }
 
     /// The ledger in a replica's space; nil unless its `ledger` record is live.
     convenience init?(_ replica: Replica, space: String, today: String) {
@@ -293,6 +302,8 @@ public final class LedgerModel {
 
     public func account(_ id: String) -> Account? { accountById[id] }
 
+    public func envelope(_ id: String) -> Envelope? { envelopeById[id] }
+
     /// The budget's envelope groups, as the web's budget table shows them: every group, then "No group" if it has
     /// envelopes. Archived envelopes and To Be Budgeted are left out.
     public var sections: [Section] {
@@ -420,7 +431,7 @@ public final class LedgerModel {
             }
             let incomplete = t.payee == nil || a.type == .budget && (t.postings.isEmpty || t.postings.contains { $0.envelope == nil })
             rows.append(Row(id: t.id, kind: .transaction, date: t.date, payee: t.payee.flatMap { payees[$0] } ?? "",
-                            envelope: envelope, note: t.postings.count > 1 ? "" : t.postings.first?.note ?? "", amount: t.amount,
+                            account: a.name, envelope: envelope, note: t.postings.count > 1 ? "" : t.postings.first?.note ?? "", amount: t.amount,
                             cleared: t.cleared, isFuture: isFuture(t.date), incomplete: incomplete, created: t.created))
         }
         for t in transfers where t.from == account || t.to == account {
@@ -428,9 +439,46 @@ public final class LedgerModel {
             let other = accountById[inbound ? t.from : t.to]!
             let crossType = accountById[t.from]!.type != accountById[t.to]!.type
             let envelope = crossType ? t.envelope.map { envelopeById[$0]!.name } ?? "Uncategorized" : "Transfer"
-            rows.append(Row(id: t.id, kind: .transfer, date: t.date, payee: other.name, envelope: envelope, note: t.note,
+            rows.append(Row(id: t.id, kind: .transfer, date: t.date, payee: other.name, account: a.name, envelope: envelope, note: t.note,
                             amount: inbound ? t.amount : -t.amount, cleared: inbound ? t.toCleared : t.fromCleared,
                             isFuture: isFuture(t.date), incomplete: false, created: t.created))
+        }
+        return rows.sorted(by: Self.newestFirst)
+    }
+
+    /// What makes up an envelope's activity in a month, newest first: in a transaction, its postings to the envelope; a
+    /// transfer between a budget and a tracking account, from the budget account's side.
+    public func activity(envelope: String, month: Int) -> [Row] {
+        guard envelopeById[envelope] != nil else { return [] }
+        let inflow = envelopeById[Self.inflow] != nil ? Self.inflow : nil
+        if entriesByMonth == nil {
+            var all: [Int: Entries] = [:]
+            for t in transactions {
+                if let date = t.date, date <= today { all[PlainDate.monthIndex(date), default: Entries()].transactions.append(t) }
+            }
+            for t in transfers {
+                if let date = t.date, date <= today { all[PlainDate.monthIndex(date), default: Entries()].transfers.append(t) }
+            }
+            entriesByMonth = all
+        }
+        let entries = entriesByMonth![month] ?? Entries()
+        var rows: [Row] = []
+        for t in entries.transactions where accountById[t.account]!.type == .budget {
+            let postings = t.postings.filter { $0.envelope == envelope }
+            guard !postings.isEmpty else { continue }
+            rows.append(Row(id: t.id, kind: .transaction, date: t.date, payee: t.payee.flatMap { payees[$0] } ?? "",
+                            account: accountById[t.account]!.name, envelope: "", note: postings.count == 1 ? postings[0].note : "",
+                            amount: postings.reduce(0) { $0 + $1.amount }, cleared: t.cleared, isFuture: false,
+                            incomplete: t.payee == nil, created: t.created))
+        }
+        for t in entries.transfers where (t.envelope ?? inflow) == envelope {
+            let from = accountById[t.from]!, to = accountById[t.to]!
+            guard from.type != to.type else { continue }
+            let (budget, other) = to.type == .budget ? (to, from) : (from, to)
+            rows.append(Row(id: t.id, kind: .transfer, date: t.date, payee: other.name, account: budget.name, envelope: "",
+                            note: t.note, amount: to.type == .budget ? t.amount : -t.amount,
+                            cleared: to.type == .budget ? t.toCleared : t.fromCleared, isFuture: false, incomplete: false,
+                            created: t.created))
         }
         return rows.sorted(by: Self.newestFirst)
     }

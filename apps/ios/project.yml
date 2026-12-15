@@ -23,6 +23,11 @@ targets:
       - path: Peanuts
     dependencies:
       - package: PeanutsCore
+    entitlements:
+      path: Peanuts/Peanuts.entitlements
+      properties:
+        com.apple.developer.associated-domains:
+          - applinks:peanuts.barelyusable.software
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: software.barelyusable.peanuts

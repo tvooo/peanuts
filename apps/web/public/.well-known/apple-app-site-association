@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["RS94J3FC6K.software.barelyusable.peanuts"],
+        "components": [{ "/": "*", "#": "enroll=*", "comment": "Links from Add a device…" }]
+      }
+    ]
+  }
+}

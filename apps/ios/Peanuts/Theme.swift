@@ -81,6 +81,79 @@ func dateLabel(_ date: String?) -> String {
     return "\(p[2]).\(p[1]).\(p[0])"
 }
 
+private let weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+/// A plain date as a day's header: `Today`, `Yesterday`, `Mon 14 Dec`; with the year when it isn't today's.
+func dayLabel(_ date: String?, today: String) -> String {
+    guard let date else { return "No date" }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let day = { (s: String) in
+        let p = s.split(separator: "-").map { Int($0)! }
+        return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))!
+    }
+    let d = day(date), t = day(today)
+    if d == t { return "Today" }
+    if calendar.date(byAdding: .day, value: 1, to: d) == t { return "Yesterday" }
+    let c = calendar.dateComponents([.year, .month, .day, .weekday], from: d)
+    let year = c.year == calendar.component(.year, from: t) ? "" : " \(c.year!)"
+    return "\(weekdayNames[c.weekday! - 1]) \(c.day!) \(monthNames[c.month! - 1])\(year)"
+}
+
+/// A list section's header on a full-width band; in a plain list it stays at the top while its rows scroll by.
+struct SectionBand<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 6) { content }
+            .padding(.horizontal, ListInset.horizontal)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.pnSubtle)
+            .textCase(nil)
+            .listRowInsets(.all, 0)
+    }
+}
+
+/// A section header that hides or shows its rows.
+struct CollapsibleHeader<Trailing: View>: View {
+    let title: String
+    let collapsed: Bool
+    let toggle: () -> Void
+    @ViewBuilder var trailing: Trailing
+
+    init(_ title: String, collapsed: Bool, toggle: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.collapsed = collapsed
+        self.toggle = toggle
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        Button { withAnimation(.snappy) { toggle() } } label: {
+            SectionBand {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.pnInkMuted)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.pnInk).lineLimit(1)
+                Spacer()
+                trailing
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(.all, 0)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+    }
+}
+
+/// The horizontal inset of plain lists' rows, so they line up with section bands.
+enum ListInset {
+    static let horizontal: CGFloat = 20
+}
+
 /// A section label: small, uppercase and muted.
 struct Label12: View {
     let text: String

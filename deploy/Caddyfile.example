@@ -17,6 +17,8 @@ peanuts.example.com {
 	handle {
 		root * /var/www/peanuts-sync
 		header Cache-Control no-cache
+		# For the iOS app's associated domain
+		header /.well-known/apple-app-site-association Content-Type application/json
 		encode
 		try_files {path} /index.html
 		file_server

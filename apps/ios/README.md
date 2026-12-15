@@ -10,4 +10,4 @@ npm run ios:golden                                     # regenerates the figures
 xcodebuild -project apps/ios/Peanuts.xcodeproj -scheme Peanuts -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
-To install on a phone, open `Peanuts.xcodeproj` in Xcode, pick the phone and press Run (team `RS94J3FC6K`, automatic signing). To pair, choose Add a device… in the web app and scan its code: that pairs and enrolls in one step. Without a camera, enter the server and a code, then the recovery key. Use HTTPS; plain HTTP is allowed only for local testing (`NSAllowsLocalNetworking`).
+To install on a phone, open `Peanuts.xcodeproj` in Xcode, pick the phone and press Run (team `RS94J3FC6K`, automatic signing). To pair, choose Add a device… in the web app and scan its code: that pairs and enrolls in one step. The Camera app opens Peanuts for these links too: the app's associated domain is `peanuts.barelyusable.software`, whose web app serves `.well-known/apple-app-site-association` (`apps/web/public`). Without a camera, enter the server and a code, then the recovery key. Use HTTPS; plain HTTP is allowed only for local testing (`NSAllowsLocalNetworking`).
