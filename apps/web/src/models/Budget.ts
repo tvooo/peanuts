@@ -111,9 +111,17 @@ export class Budget extends Model {
     return this.balance;
   }
 
+  /** The newest goal that isn't archived: devices may have added one each */
   @computed
   get goal(): Goal | null {
-    return this.ledger.goals.find((g) => g.budget?.id === this.id && !g.isArchived) || null;
+    let goal: Goal | null = null;
+    for (const g of this.ledger.goals) {
+      if (g.budget !== this || g.isArchived) continue;
+      const created = g.created ?? 0;
+      const best = goal?.created ?? 0;
+      if (!goal || created > best || (created === best && g.id > goal.id)) goal = g;
+    }
+    return goal;
   }
 }
 

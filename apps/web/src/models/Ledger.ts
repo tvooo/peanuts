@@ -619,11 +619,14 @@ export class Ledger {
     this.add(payee);
   }
 
-  /** Moves into or out of `budget` for `month`, newest first */
+  /** Moves into or out of `budget` for `month`, newest first, then by ID */
   movesFor(budget: Budget, month: Date): Move[] {
     return this.moves
       .filter((m) => (m.from === budget || m.to === budget) && isSameMonth(m.month!, month))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      .sort(
+        (a, b) =>
+          b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+      );
   }
 
   /** What `budget` got in each month it has moves, by the month's first day (yyyy-MM-dd) */
@@ -857,14 +860,10 @@ export class Ledger {
     return this.activeBudgets.filter((b) => b.isFavorited);
   }
 
-  /**
-   * Returns active savings goals (available type, non-archived).
-   */
+  /** The goals of envelopes that aren't archived, to save up, in envelope order */
   @computed
   get savingsGoals(): Goal[] {
-    return this.goals.filter(
-      (g) => g.type === "available" && !g.isArchived && !g.budget?.isArchived
-    );
+    return this.activeBudgets.flatMap((b) => (b.goal?.type === "available" ? [b.goal] : []));
   }
 
   /** Every account's balance, by account ID */
