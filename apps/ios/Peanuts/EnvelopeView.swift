@@ -1,7 +1,8 @@
 import PeanutsCore
 import SwiftUI
 
-/// An envelope in a month: what it was assigned, its activity and what's left, then the entries that make up the activity.
+/// An envelope in a month: what it was assigned, its activity and what's left; its note and goal; then the moves and
+/// entries of the month.
 struct EnvelopeView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
@@ -12,22 +13,41 @@ struct EnvelopeView: View {
         let model = peanuts.model(space)
         let e = model?.envelope(envelope)
         List {
-            if let model, e != nil {
+            if let model, let e {
                 let f = model.figures(month: month)[envelope] ?? .init()
+                let moves = model.moves(envelope: envelope, month: month)
                 let rows = model.activity(envelope: envelope, month: month)
                 Section {
                     figure("Assigned") { Amount(cents: f.assigned) }
                     figure("Activity") { Amount(cents: f.activity, inflow: true) }
                     figure("Available") { AvailableChip(cents: f.available) }
                 }
+                if !e.note.isEmpty {
+                    Section {
+                        Text(e.note)
+                            .font(.pnBody)
+                            .listRowInsets(.horizontal, ListInset.horizontal)
+                    } header: {
+                        SectionBand { Label12("Note") }
+                    }
+                }
+                if let goal = model.goal(envelope: envelope) {
+                    Section {
+                        GoalRow(goal: goal, progress: model.progress(goal, month: month))
+                            .listRowInsets(.horizontal, ListInset.horizontal)
+                    } header: {
+                        SectionBand { Label12("Goal") }
+                    }
+                }
+                Section {
+                    ForEach(moves) { MoveRow(move: $0, other: name(of: $0.other, in: model)) }
+                    if moves.isEmpty { empty("No money moved this month.") }
+                } header: {
+                    SectionBand { Label12("Moves") }
+                }
                 Section {
                     ForEach(rows) { EntryRow(row: $0, detail: $0.account, dated: true) }
-                    if rows.isEmpty {
-                        Text("Nothing this month.")
-                            .font(.pnBody)
-                            .foregroundStyle(Color.pnInkMuted)
-                            .listRowInsets(.horizontal, ListInset.horizontal)
-                    }
+                    if rows.isEmpty { empty("Nothing this month.") }
                 } header: {
                     SectionBand { Label12("Activity") }
                 }
@@ -49,6 +69,12 @@ struct EnvelopeView: View {
         .refreshable { await peanuts.sync() }
     }
 
+    /// As the web names the other side of a move.
+    private func name(of other: String?, in model: LedgerModel) -> String {
+        guard let other, let e = model.envelope(other) else { return "Unknown envelope" }
+        return other == LedgerModel.inflow ? "Inflow" : e.name
+    }
+
     private func figure(_ label: String, @ViewBuilder value: () -> some View) -> some View {
         HStack {
             Text(label).foregroundStyle(Color.pnInkMuted)
@@ -57,5 +83,67 @@ struct EnvelopeView: View {
         }
         .font(.pnBody)
         .listRowInsets(.horizontal, ListInset.horizontal)
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text)
+            .font(.pnBody)
+            .foregroundStyle(Color.pnInkMuted)
+            .listRowInsets(.horizontal, ListInset.horizontal)
+    }
+}
+
+/// What a goal asks for, and how far the month got: amber until reached, then green.
+private struct GoalRow: View {
+    let goal: LedgerModel.Goal
+    let progress: LedgerModel.GoalProgress
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(goal.kind == .available ? "Save up" : "Assign each month").foregroundStyle(Color.pnInkMuted)
+                Spacer()
+                Text(formatCurrency(goal.target)).monospacedDigit()
+            }
+            .font(.pnBody)
+            ProgressView(value: progress.fraction)
+                .tint(progress.isComplete ? Color.pnPositive : Color.pnIssue)
+            HStack {
+                Text(formatCurrency(progress.current)).monospacedDigit()
+                Spacer()
+                Text(progress.isComplete ? "Reached" : percentLabel(progress.fraction))
+                    .monospacedDigit()
+                    .foregroundStyle(progress.isComplete ? Color.pnPositiveInk : Color.pnInkMuted)
+            }
+            .font(.pnMeta)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A move as the web lists it: when it was made, where the money came from or went, its note, and the amount.
+private struct MoveRow: View {
+    let move: LedgerModel.EnvelopeMove
+    let other: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(madeLabel(move.created))
+                .font(.pnMeta)
+                .monospacedDigit()
+                .foregroundStyle(Color.pnInkMuted)
+                .frame(width: 48, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(move.amount > 0 ? "From" : "To") \(other)").font(.pnBody).lineLimit(1)
+                if !move.note.isEmpty {
+                    Text(move.note).font(.pnMeta).foregroundStyle(Color.pnInkMuted).lineLimit(1)
+                }
+            }
+            Spacer()
+            Amount(cents: move.amount).font(.pnBody)
+        }
+        .listRowInsets(.horizontal, ListInset.horizontal)
+        .accessibilityElement(children: .combine)
     }
 }

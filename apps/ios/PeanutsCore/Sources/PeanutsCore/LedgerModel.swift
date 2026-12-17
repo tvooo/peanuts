@@ -25,7 +25,43 @@ public final class LedgerModel {
         /// A live group, else nil.
         public let group: String?
         public let archived: Bool
+        public let note: String
         let order: String?
+    }
+
+    public struct Goal: Sendable, Hashable, Identifiable {
+        public enum Kind: String, Sendable {
+            /// What's available in a month should reach the target.
+            case available
+            /// What's assigned in each month should reach the target.
+            case monthlyAssignment = "monthly_assignment"
+        }
+
+        public let id: String
+        public let envelope: String
+        public let kind: Kind
+        public let target: Int
+        let created: Int
+    }
+
+    public struct GoalProgress: Sendable, Hashable {
+        public let current: Int
+        public let target: Int
+        /// From 0 to 1.
+        public let fraction: Double
+        public let isComplete: Bool
+    }
+
+    /// A move as an envelope sees it.
+    public struct EnvelopeMove: Sendable, Hashable, Identifiable {
+        public let id: String
+        /// When it was made, in milliseconds since 1970.
+        public let created: Int
+        /// The envelope on the other side; nil if it isn't live.
+        public let other: String?
+        /// What the envelope got: negative when money left it.
+        public let amount: Int
+        public let note: String
     }
 
     public struct Posting: Sendable, Hashable {
@@ -62,11 +98,14 @@ public final class LedgerModel {
     }
 
     struct Move: Sendable {
-        /// Live envelopes, else nil: To Be Budgeted.
+        let id: String
+        let created: Int
+        /// Live envelopes, else nil.
         let from: String?
         let to: String?
         let amount: Int
         let month: Int
+        let note: String
     }
 
     public struct Figures: Sendable, Hashable {
@@ -135,6 +174,8 @@ public final class LedgerModel {
     private let payees: [String: String]
     private let accountById: [String: Account]
     private let envelopeById: [String: Envelope]
+    /// Each envelope's newest goal that isn't archived.
+    private let goalByEnvelope: [String: Goal]
     /// Amounts that count as an envelope's activity, up to today.
     private let effects: [(month: Int, envelope: String, amount: Int)]
     private var monthCache: [Int: [String: Figures]] = [:]
@@ -142,6 +183,7 @@ public final class LedgerModel {
     /// Transactions and transfers up to today, by month index.
     private var entriesByMonth: [Int: Entries]?
     private var uncategorizedCache: [String: Int]?
+    private var movesByMonth: [Int: [Move]]?
 
     private struct Entries {
         var transactions: [Transaction] = []
@@ -164,7 +206,7 @@ public final class LedgerModel {
         for (id, fields) in records {
             guard let underscore = id.firstIndex(of: "_") else { continue }
             let kind = String(id[..<underscore])
-            guard ["a", "g", "b", "p", "t", "x", "m", "r"].contains(kind), ID.isId(kind, id), Self.isLive(fields) else { continue }
+            guard ["a", "g", "b", "p", "t", "x", "m", "r", "o"].contains(kind), ID.isId(kind, id), Self.isLive(fields) else { continue }
             live[kind, default: []].append((id, fields))
         }
         func value(_ fields: [String: Entry], _ field: String) -> JSON? { fields[field]?.value }
@@ -188,10 +230,18 @@ public final class LedgerModel {
         let groupIds = Set(groups.map(\.id))
         let envelopes = (live["b"] ?? []).map { r in
             Envelope(id: r.id, name: text(r.fields, "name"), group: link(r.fields, "group", "g").flatMap { groupIds.contains($0) ? $0 : nil },
-                     archived: flag(r.fields, "archived"), order: order(r.fields))
+                     archived: flag(r.fields, "archived"), note: text(r.fields, "note"), order: order(r.fields))
         }.sorted { Self.byOrder(($0.order, $0.id), ($1.order, $1.id)) }
         let envelopeById = Dictionary(uniqueKeysWithValues: envelopes.map { ($0.id, $0) })
         let liveEnvelope = { (id: String?) in id.flatMap { envelopeById[$0] != nil ? $0 : nil } }
+        var goalByEnvelope: [String: Goal] = [:]
+        for r in live["o"] ?? [] {
+            guard let envelope = liveEnvelope(link(r.fields, "envelope", "b")), !flag(r.fields, "archived") else { continue }
+            let goal = Goal(id: r.id, envelope: envelope, kind: Goal.Kind(rawValue: text(r.fields, "type")) ?? .available,
+                            target: integer(r.fields, "target"), created: created(r.fields))
+            if let best = goalByEnvelope[envelope], (best.created, best.id) > (goal.created, goal.id) { continue }
+            goalByEnvelope[envelope] = goal
+        }
         let payees = Dictionary(uniqueKeysWithValues: (live["p"] ?? []).map { ($0.id, text($0.fields, "name")) })
         let rules = Dictionary(uniqueKeysWithValues: (live["r"] ?? []).compactMap { r in Rule(value(r.fields, "rule")).map { (r.id, $0) } })
 
@@ -238,8 +288,8 @@ public final class LedgerModel {
         let moves = (live["m"] ?? []).compactMap { r -> Move? in
             guard let month = PlainDate.month(value(r.fields, "month")) else { return nil }
             let amount = integer(r.fields, "amount")
-            return Move(from: liveEnvelope(link(r.fields, "from", "b")), to: liveEnvelope(link(r.fields, "to", "b")),
-                        amount: max(amount, 0), month: month)
+            return Move(id: r.id, created: created(r.fields), from: liveEnvelope(link(r.fields, "from", "b")),
+                        to: liveEnvelope(link(r.fields, "to", "b")), amount: max(amount, 0), month: month, note: text(r.fields, "note"))
         }
 
         var effects: [(month: Int, envelope: String, amount: Int)] = []
@@ -268,6 +318,7 @@ public final class LedgerModel {
         self.payees = payees
         self.accountById = accountById
         self.envelopeById = envelopeById
+        self.goalByEnvelope = goalByEnvelope
         self.effects = effects
     }
 
@@ -348,6 +399,36 @@ public final class LedgerModel {
         }
         monthCache[month] = result
         return result
+    }
+
+    /// An envelope's moves in a month, newest first, then by ID.
+    public func moves(envelope: String, month: Int) -> [EnvelopeMove] {
+        if movesByMonth == nil { movesByMonth = Dictionary(grouping: moves, by: \.month) }
+        return (movesByMonth![month] ?? []).filter { $0.from == envelope || $0.to == envelope }
+            .sorted { ($0.created, $0.id) > ($1.created, $1.id) }
+            .map { m in
+                let into = m.to == envelope
+                return EnvelopeMove(id: m.id, created: m.created, other: into ? m.from : m.to, amount: into ? m.amount : -m.amount,
+                                    note: m.note)
+            }
+    }
+
+    public func goal(envelope: String) -> Goal? { goalByEnvelope[envelope] }
+
+    /// How far a goal is in a month.
+    public func progress(_ goal: Goal, month: Int) -> GoalProgress {
+        let f = figures(month: month)[goal.envelope] ?? Figures()
+        let current = goal.kind == .available ? f.available : f.assigned
+        let fraction = goal.target > 0 ? min(1, Double(max(0, current)) / Double(goal.target)) : 0
+        return GoalProgress(current: current, target: goal.target, fraction: fraction, isComplete: current >= goal.target)
+    }
+
+    /// The goals to save up of envelopes that aren't archived, in envelope order.
+    public var savingsGoals: [Goal] {
+        envelopes.compactMap { e in
+            guard !e.archived, e.id != Self.inflow, let goal = goalByEnvelope[e.id], goal.kind == .available else { return nil }
+            return goal
+        }
     }
 
     /// Money left to assign in a month: what To Be Budgeted holds, less what later months have assigned beyond their own

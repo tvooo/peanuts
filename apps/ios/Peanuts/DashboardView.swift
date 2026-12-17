@@ -1,8 +1,8 @@
 import PeanutsCore
 import SwiftUI
 
-/// Where the ledger stands, as on the web's dashboard: net worth and the accounts' totals, then what needs attention this
-/// month.
+/// Where the ledger stands, as on the web's dashboard: net worth and the accounts' totals, what needs attention this month,
+/// and the savings goals.
 struct DashboardView: View {
     let space: String
     let model: LedgerModel
@@ -91,6 +91,20 @@ struct DashboardView: View {
             } header: {
                 Label12("Needs attention")
             }
+            let goals = model.savingsGoals
+            if !goals.isEmpty {
+                Section {
+                    ForEach(goals) { goal in
+                        NavigationLink {
+                            EnvelopeView(space: space, envelope: goal.envelope, month: month)
+                        } label: {
+                            saving(model.envelope(goal.envelope)?.name ?? "", model.progress(goal, month: month))
+                        }
+                    }
+                } header: {
+                    Label12("Savings goals")
+                }
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Color.pnGround)
@@ -109,6 +123,29 @@ struct DashboardView: View {
                 .foregroundStyle(tone ?? (cents < 0 ? Color.pnNegativeInk : Color.pnInk))
         }
         .font(.pnBody)
+    }
+
+    private func saving(_ name: String, _ progress: LedgerModel.GoalProgress) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.pnInk).lineLimit(1)
+                Spacer()
+                Text("\(formatCurrency(progress.current)) of \(formatCurrency(progress.target))")
+                    .font(.pnMeta)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.pnInkMuted)
+            }
+            HStack(spacing: 10) {
+                ProgressView(value: progress.fraction).tint(Color.pnPositive)
+                Text(percentLabel(progress.fraction))
+                    .font(.pnMeta)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.pnInkMuted)
+                    .frame(width: 40, alignment: .trailing)
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 
     private func item(_ title: String, _ detail: String, _ amount: Int?) -> some View {

@@ -81,6 +81,25 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
         }
     }
 
+    let details = m.envelopes.filter { $0.id != LedgerModel.inflow }.map { e in
+        [e.id, e.note, m.goal(envelope: e.id).map { "\($0.id) \($0.kind.rawValue) \($0.target)" } ?? "-"]
+    }
+    check("details", details, g["details"]!.items.map { d in
+        [d[0].string!, d[1].string!, d[2].items.isEmpty ? "-" : "\(d[2][0].string!) \(d[2][1].string!) \(d[2][2].int)"]
+    })
+    check("savings", m.savingsGoals.map(\.id), g["savings"]!.items.map { $0.string! })
+    for (month, list) in g["moves"]!.pairs {
+        let index = PlainDate.month(.string(month))!
+        var want: [String: [String]] = [:]
+        for e in list.items {
+            want[e[0].string!] = e[1].items.map { "\($0[0].string!) \($0[1].string ?? "-") \($0[2].int) \($0[3].string!) \($0[4].int)" }
+        }
+        for id in envelopes {
+            let got = m.moves(envelope: id, month: index).map { "\($0.id) \($0.other ?? "-") \($0.amount) \($0.note) \($0.created)" }
+            check("\(month) \(id) moves", got, want[id] ?? [])
+        }
+    }
+
     let rows = { (r: [String]) in r.joined(separator: " | ") }
     var want: [String: [String]] = [:]
     for r in g["register"]!.items {

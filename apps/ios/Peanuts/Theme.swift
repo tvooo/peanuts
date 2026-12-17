@@ -82,6 +82,17 @@ func dateLabel(_ date: String?) -> String {
     return "\(p[2]).\(p[1]).\(p[0])"
 }
 
+/// When something was made, from milliseconds since 1970, as the web shows it: `14 Dec`.
+func madeLabel(_ created: Int) -> String {
+    let c = Calendar.current.dateComponents([.month, .day], from: Date(timeIntervalSince1970: Double(created) / 1000))
+    return "\(c.day!) \(monthNames[c.month! - 1])"
+}
+
+/// A goal's progress, from 0 to 1, as the web shows it: `42%`.
+func percentLabel(_ fraction: Double) -> String {
+    "\(Int((fraction * 100).rounded()))%"
+}
+
 private let weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 /// A plain date as a day's header: `Today`, `Yesterday`, `Mon 14 Dec`; with the year when it isn't today's.

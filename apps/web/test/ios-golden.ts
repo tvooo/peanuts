@@ -115,6 +115,43 @@ async function edge() {
     month: "2027-01",
     created,
   });
+  // Moves with a note, and two made at once
+  await set(derivedId("m", "edge|noted"), {
+    from: INFLOW_ID,
+    to: id("b", "env6"),
+    amount: 700,
+    month: "2026-12",
+    note: "Birthday",
+    created,
+  });
+  await set(derivedId("m", "edge|same"), {
+    from: id("b", "env6"),
+    to: id("b", "env10"),
+    amount: 300,
+    month: "2026-12",
+    created,
+  });
+
+  // A note, and goals: two on one envelope (the newer counts), an archived one, one on an archived envelope and one
+  // on an envelope that isn't live
+  await set(id("b", "env6"), { note: "Groceries and household" });
+  const goal = (name: string, fields: Record<string, unknown>) =>
+    set(derivedId("o", `edge|${name}`), { type: "available", created, ...fields });
+  await goal("older", { envelope: id("b", "env6"), target: 10000 });
+  await goal("newer", {
+    envelope: id("b", "env6"),
+    type: "monthly_assignment",
+    target: 5000,
+    created: created + 1,
+  });
+  await goal("archived", {
+    envelope: id("b", "env10"),
+    target: 100,
+    archived: true,
+    created: created + 2,
+  });
+  await goal("archived-envelope", { envelope: id("b", "env7"), target: 20000 });
+  await goal("not-live", { envelope: id("b", "env9"), target: 30000 });
 
   // Occurrences (§9.5). A device ahead generates more upcoming ones: the earliest untouched one shows, unless
   // another upcoming one was edited (rule 2). A new rule makes untouched ones on its old dates stale (rule 1).
@@ -203,6 +240,29 @@ function golden({ ledger, session, space }: Imported) {
     ];
   }
 
+  // Each envelope's moves in the months it has some, as the envelope sees them
+  const moves: Record<string, unknown[]> = {};
+  for (const month of [...new Set(ledger.moves.map((m) => plain(m.month)!.slice(0, 7)))].sort()) {
+    const d = new Date(Math.floor(index(month) / 12), index(month) % 12, 1);
+    moves[month] = ledger.budgets.flatMap((b) => {
+      const list = ledger.movesFor(b, d);
+      return list.length === 0
+        ? []
+        : [
+            [
+              b.id,
+              list.map((m) => [
+                m.id,
+                m.otherThan(b)?.id ?? null,
+                m.amountFor(b),
+                m.note,
+                m.created,
+              ]),
+            ],
+          ];
+    });
+  }
+
   // Registers newest first: undated first, then by date, then the later made, then by ID
   type Row = [string, string | null, string, string, string, number, boolean, boolean, number];
   const register: unknown[] = [];
@@ -278,7 +338,14 @@ function golden({ ledger, session, space }: Imported) {
     sections,
     archived: ledger.archivedBudgets.map((b) => b.id),
     envelopes: ledger.budgets.map((b) => b.id),
+    details: ledger.budgets.map((b) => [
+      b.id,
+      b.note,
+      b.goal && [b.goal.id, b.goal.type, b.goal.targetAmount],
+    ]),
+    savings: ledger.savingsGoals.map((g) => g.id),
     budget,
+    moves,
     register,
     records,
   };
