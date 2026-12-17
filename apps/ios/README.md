@@ -1,6 +1,6 @@
 # Peanuts for iOS
 
-SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. Read-only: it pairs and enrolls, then shows each ledger's budget by month and its accounts with their transactions, updating as syncs arrive.
+SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. It pairs and enrolls, then shows each ledger's budget by month and its accounts with their transactions, updating as syncs arrive. It adds transactions and transfers and moves money between envelopes, writing the cells the web app writes for them; it doesn't edit or delete entries.
 
 ```
 xcodegen generate --spec apps/ios/project.yml          # after adding or removing files

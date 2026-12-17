@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct PeanutsApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var peanuts: Peanuts?
     @State private var failure: String?
     /// A link from Add a device… that opened the app, until it's handled.

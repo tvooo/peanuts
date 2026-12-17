@@ -73,6 +73,7 @@ struct RegisterView: View {
     let account: String
     var uncategorized = false
     @AppStorage("showUpcoming") private var showUpcoming = false
+    @Environment(\.entering) private var entering
 
     var body: some View {
         let model = peanuts.model(space)
@@ -130,6 +131,13 @@ struct RegisterView: View {
         .navigationTitle(uncategorized ? "Uncategorized" : a?.name ?? "Account")
         .navigationSubtitle(uncategorized ? a?.name ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let entering, a?.archived == false {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add Transaction", systemImage: "plus") { entering.add(AddPrefill(account: account)) }
+                }
+            }
+        }
         .refreshable { await peanuts.sync() }
     }
 

@@ -10,6 +10,7 @@ struct BudgetView: View {
     @State private var showArchived = false
     /// Collapsed groups' IDs, space-separated; `-` is No group. Kept on this iPhone, not in the ledger.
     @AppStorage("collapsedGroups") private var collapsed = ""
+    @Environment(\.entering) private var entering
 
     var body: some View {
         let m = month ?? model.month
@@ -67,6 +68,16 @@ struct BudgetView: View {
         }
         .listRowInsets(.horizontal, ListInset.horizontal)
         .listRowBackground(Color.pnSurface)
+        .swipeActions {
+            if let entering {
+                let overspent = (figures[envelope.id]?.available ?? 0) < 0
+                Button(overspent ? "Cover" : "Move", systemImage: "arrow.left.arrow.right") {
+                    entering.move(overspent ? .cover(envelope.id, month: month, in: model)
+                              : MovePrefill(month: month, from: LedgerModel.inflow, to: envelope.id))
+                }
+                .tint(Color.pnSelection)
+            }
+        }
     }
 
     private func header(_ m: Int) -> some View {
@@ -82,6 +93,12 @@ struct BudgetView: View {
                 if m != model.month {
                     Button("Today") { month = nil }
                         .font(.pnBody)
+                }
+                if let entering {
+                    Button("Move Money", systemImage: "arrow.left.arrow.right") {
+                        entering.move(model.toBeBudgeted(month: m) < 0 ? .refill(month: m, in: model)
+                                  : MovePrefill(month: m, from: LedgerModel.inflow))
+                    }
                 }
             }
             .labelStyle(.iconOnly)

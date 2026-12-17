@@ -20,6 +20,17 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Peanuts scans the code another device shows to set up this iPhone.</string>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>software.barelyusable.peanuts.add</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Add Transaction</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>plus</string>
+		</dict>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Peanuts syncs with your server, which may be on your local network.</string>
 </dict>

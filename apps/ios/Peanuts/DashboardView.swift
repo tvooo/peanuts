@@ -8,6 +8,7 @@ struct DashboardView: View {
     let model: LedgerModel
     /// Shows this month's budget.
     let openBudget: () -> Void
+    @Environment(\.entering) private var entering
 
     private struct Overspent: Identifiable {
         let envelope: LedgerModel.Envelope
@@ -73,12 +74,26 @@ struct DashboardView: View {
                                 .foregroundStyle(Color.pnInkFaint)
                         }
                     }
+                    .swipeActions {
+                        if let entering {
+                            Button("Fix", systemImage: "arrow.left.arrow.right") { entering.move(.refill(month: month, in: model)) }
+                                .tint(Color.pnSelection)
+                        }
+                    }
                 }
                 ForEach(overspent) { o in
                     NavigationLink {
                         EnvelopeView(space: space, envelope: o.envelope.id, month: month)
                     } label: {
                         item("\(o.envelope.name) is overspent", o.group, o.available)
+                    }
+                    .swipeActions {
+                        if let entering {
+                            Button("Cover", systemImage: "arrow.left.arrow.right") {
+                                entering.move(.cover(o.envelope.id, month: month, in: model))
+                            }
+                            .tint(Color.pnSelection)
+                        }
                     }
                 }
                 ForEach(uncategorized) { u in

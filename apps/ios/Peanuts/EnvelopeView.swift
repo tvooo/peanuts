@@ -8,6 +8,7 @@ struct EnvelopeView: View {
     let space: String
     let envelope: String
     let month: Int
+    @Environment(\.entering) private var entering
 
     var body: some View {
         let model = peanuts.model(space)
@@ -21,6 +22,9 @@ struct EnvelopeView: View {
                     figure("Assigned") { Amount(cents: f.assigned) }
                     figure("Activity") { Amount(cents: f.activity, inflow: true) }
                     figure("Available") { AvailableChip(cents: f.available) }
+                    if let entering, f.available < 0 {
+                        action("Cover \(formatCurrency(-f.available))") { entering.move(.cover(envelope, month: month, in: model)) }
+                    }
                 }
                 if !e.note.isEmpty {
                     Section {
@@ -32,9 +36,15 @@ struct EnvelopeView: View {
                     }
                 }
                 if let goal = model.goal(envelope: envelope) {
+                    let progress = model.progress(goal, month: month)
                     Section {
-                        GoalRow(goal: goal, progress: model.progress(goal, month: month))
+                        GoalRow(goal: goal, progress: progress)
                             .listRowInsets(.horizontal, ListInset.horizontal)
+                        if let entering, !progress.isComplete {
+                            action("Assign \(formatCurrency(progress.target - progress.current))") {
+                                entering.move(.fund(goal, month: month, in: model))
+                            }
+                        }
                     } header: {
                         SectionBand { Label12("Goal") }
                     }
@@ -66,7 +76,27 @@ struct EnvelopeView: View {
         .navigationTitle(e?.name ?? "Envelope")
         .navigationSubtitle(monthLabel(month))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let entering, e != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Add", systemImage: "plus") {
+                        Button("Add Transaction", systemImage: "cart") { entering.add(AddPrefill(envelope: envelope)) }
+                        Button("Move Money", systemImage: "arrow.left.arrow.right") {
+                            entering.move(MovePrefill(month: month, from: LedgerModel.inflow, to: envelope))
+                        }
+                    }
+                }
+            }
+        }
         .refreshable { await peanuts.sync() }
+    }
+
+    /// A button that moves money for this envelope.
+    private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: "arrow.left.arrow.right").font(.system(size: 15, weight: .semibold))
+        }
+        .listRowInsets(.horizontal, ListInset.horizontal)
     }
 
     /// As the web names the other side of a move.

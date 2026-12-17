@@ -1,8 +1,8 @@
 import PeanutsCore
 import SwiftUI
 
-/// A ledger: a dashboard, its budget by month and its accounts, each tab with its own navigation. Read-only; updates as
-/// syncs arrive.
+/// A ledger: a dashboard, its budget by month and its accounts, each tab with its own navigation; updates as syncs
+/// arrive. Above the tabs, adding a transaction, then undoing what was just added or moved.
 struct LedgerView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
@@ -14,29 +14,25 @@ struct LedgerView: View {
     /// The ledger picked to switch to, once its sheet is gone.
     @State private var picked: String?
     @State private var settings = false
+    @State private var adding: AddPrefill?
+    @State private var moving: MovePrefill?
+    @State private var done: Done?
 
     enum Page { case dashboard, budget, accounts }
 
+    /// What was just added or moved, to undo.
+    private struct Done: Equatable {
+        let id = UUID()
+        let record: String
+        let text: String
+    }
+
     var body: some View {
         let model = peanuts.model(space)
+        let writable = peanuts.canWrite(space)
         Group {
             if let model {
-                TabView(selection: $page) {
-                    Tab("Dashboard", systemImage: "gauge.with.dots.needle.67percent", value: Page.dashboard) {
-                        NavigationStack {
-                            chrome(DashboardView(space: space, model: model) {
-                                month = nil
-                                page = .budget
-                            }, model)
-                        }
-                    }
-                    Tab("Budget", systemImage: "wallet.bifold", value: Page.budget) {
-                        NavigationStack { chrome(BudgetView(space: space, model: model, month: $month), model) }
-                    }
-                    Tab("Accounts", systemImage: "building.columns", value: Page.accounts) {
-                        NavigationStack { chrome(AccountsView(space: space, model: model), model) }
-                    }
-                }
+                tabs(model, writable)
             } else {
                 NavigationStack {
                     chrome(ContentUnavailableView("Can’t Read This Ledger", systemImage: "lock",
@@ -60,6 +56,69 @@ struct LedgerView: View {
             }
         }
         .sheet(isPresented: $settings) { SettingsView() }
+        .sheet(item: $adding) { prefill in
+            AddEntryView(space: space, prefill: prefill) { done = Done(record: $0, text: "Added") }
+        }
+        .sheet(item: $moving) { prefill in
+            MoveMoneyView(space: space, prefill: prefill) { done = Done(record: $0, text: "Moved") }
+        }
+        .sensoryFeedback(.success, trigger: done?.id) { _, new in new != nil }
+        .task(id: done?.id) {
+            guard done != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            withAnimation { done = nil }
+        }
+        .onChange(of: QuickActions.shared.addRequested && writable, initial: true) { _, go in
+            guard go else { return }
+            QuickActions.shared.addRequested = false
+            adding = AddPrefill()
+        }
+    }
+
+    private func tabs(_ model: LedgerModel, _ writable: Bool) -> some View {
+        TabView(selection: $page) {
+            Tab("Dashboard", systemImage: "gauge.with.dots.needle.67percent", value: Page.dashboard) {
+                NavigationStack {
+                    chrome(DashboardView(space: space, model: model) {
+                        month = nil
+                        page = .budget
+                    }, model)
+                }
+            }
+            Tab("Budget", systemImage: "wallet.bifold", value: Page.budget) {
+                NavigationStack { chrome(BudgetView(space: space, model: model, month: $month), model) }
+            }
+            Tab("Accounts", systemImage: "building.columns", value: Page.accounts) {
+                NavigationStack { chrome(AccountsView(space: space, model: model), model) }
+            }
+        }
+        .tabViewBottomAccessory(isEnabled: writable) { accessory }
+        .environment(\.entering, writable ? Entering(add: { adding = $0 }, move: { moving = $0 }) : nil)
+    }
+
+    @ViewBuilder private var accessory: some View {
+        if let done {
+            HStack {
+                Label(done.text, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Color.pnPositiveInk)
+                Spacer()
+                Button("Undo") {
+                    self.done = nil
+                    try? peanuts.remove(done.record, in: space)
+                }
+                .fontWeight(.semibold)
+            }
+            .font(.pnBody)
+            .padding(.horizontal, 16)
+        } else {
+            Button { adding = AddPrefill() } label: {
+                Label("Add Transaction", systemImage: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     /// A tab's first screen: the ledger's name, buttons to switch ledgers and for settings, and what's wrong.
