@@ -101,7 +101,9 @@ struct RegisterView: View {
                 if !upcoming.isEmpty {
                     Section {
                         if showUpcoming {
-                            ForEach(upcoming) { EntryRow(row: $0, detail: $0.envelope, dated: true) }
+                            ForEach(upcoming) {
+                                EditableEntry(space: space, row: $0, detail: $0.envelope, dated: true, account: account)
+                            }
                         }
                     } header: {
                         CollapsibleHeader("Upcoming", collapsed: !showUpcoming) { showUpcoming.toggle() } trailing: {
@@ -111,7 +113,7 @@ struct RegisterView: View {
                 }
                 ForEach(days(uncategorized ? rows : rows.filter { !$0.isFuture })) { day in
                     Section {
-                        ForEach(day.rows) { EntryRow(row: $0, detail: $0.envelope) }
+                        ForEach(day.rows) { EditableEntry(space: space, row: $0, detail: $0.envelope, account: account) }
                     } header: {
                         SectionBand { Label12(dayLabel(day.date, today: model.today)) }
                     }
@@ -168,6 +170,49 @@ struct RegisterView: View {
                 .monospacedDigit()
                 .foregroundStyle(cents < 0 ? Color.pnNegativeInk : Color.pnInk)
         }
+    }
+}
+
+/// An entry's row that opens it to edit, deletes it with a swipe and, in a register, marks it cleared or not; a plain row
+/// where the ledger can't be changed.
+struct EditableEntry: View {
+    @Environment(Peanuts.self) private var peanuts
+    @Environment(\.entering) private var entering
+    let space: String
+    let row: LedgerModel.Row
+    let detail: String
+    var dated = false
+    /// The register's account: where clearing applies, and the side a transfer is seen from.
+    var account: String?
+
+    var body: some View {
+        let label = EntryRow(row: row, detail: detail, dated: dated)
+        if let entering {
+            Button { entering.edit(EditRequest(record: row.id, account: account)) } label: { label }
+                .listRowInsets(.horizontal, ListInset.horizontal)
+                .listRowBackground(row.incomplete ? Color.pnIssueFill : Color.pnSurface)
+                .swipeActions(edge: .trailing) {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        if let change = try? peanuts.delete(row.id, in: space) { entering.done(change, "Deleted") }
+                    }
+                }
+                .swipeActions(edge: .leading) {
+                    if account != nil {
+                        Button(row.cleared ? "Uncleared" : "Cleared", systemImage: row.cleared ? "circle" : "checkmark.circle") {
+                            toggleCleared()
+                        }
+                        .tint(Color.pnPositive)
+                    }
+                }
+        } else {
+            label
+        }
+    }
+
+    private func toggleCleared() {
+        guard var entry = peanuts.model(space)?.entry(row.id, account: account) else { return }
+        entry.cleared.toggle()
+        _ = try? peanuts.edit(row.id, to: entry, in: space)
     }
 }
 

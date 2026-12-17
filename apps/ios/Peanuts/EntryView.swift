@@ -1,15 +1,29 @@
 import PeanutsCore
 import SwiftUI
 
-/// A new transaction, or a transfer when the payee is an account. Starts on the amount; a payee fills in the envelope
-/// and account it was last used with, unless one was picked.
-struct AddEntryView: View {
+/// What the entry sheet adds or edits.
+enum EntrySheet: Identifiable, Equatable {
+    case add(AddPrefill)
+    case edit(EditRequest)
+
+    var id: UUID {
+        switch self {
+        case .add(let prefill): prefill.id
+        case .edit(let request): request.id
+        }
+    }
+}
+
+/// A transaction, or a transfer when the payee is an account, to add or edit. Adding starts on the amount; a payee fills
+/// in the envelope and account it was last used with, unless one was picked. A split transaction's amount and envelopes
+/// stay as they are.
+struct EntryView: View {
     @Environment(Peanuts.self) private var peanuts
     @Environment(\.dismiss) private var dismiss
     let space: String
-    let prefill: AddPrefill
-    /// Runs with the record added.
-    let added: (String) -> Void
+    let sheet: EntrySheet
+    /// Runs with what changed, to undo, and what to call it.
+    let done: (Peanuts.Change, String) -> Void
 
     /// The account added to last, on this iPhone.
     @AppStorage("lastAccount") private var lastAccount = ""
@@ -22,20 +36,32 @@ struct AddEntryView: View {
     @State private var accountPicked = false
     @State private var envelopePicked = false
     @State private var date = Date()
+    /// An edited entry's date: nil if it has none, kept unless one is picked.
+    @State private var dated: String?
+    @State private var datePicked = false
     @State private var note = ""
+    @State private var cleared = false
+    @State private var split = false
     @State private var frequent: [LedgerModel.Payee] = []
     @State private var started = false
+    @State private var missing = false
     @State private var failure: String?
 
     private enum Step: Hashable { case payee, envelope }
 
+    private var editing: EditRequest? {
+        if case .edit(let request) = sheet { request } else { nil }
+    }
+
     var body: some View {
         NavigationStack {
-            if let model = peanuts.model(space) {
+            if let model = peanuts.model(space), !missing {
                 form(model)
                     .navigationDestination(for: Step.self) { step in
                         switch step {
-                        case .payee: PayeePicker(model: model, account: account) { choose($0, model) }
+                        case .payee:
+                            PayeePicker(model: model, account: account, payees: !isTransfer || editing == nil,
+                                        transfers: isTransfer || editing == nil) { choose($0, model) }
                         case .envelope:
                             EnvelopePicker(model: model, month: monthIndex(date), selection: Binding {
                                 envelope
@@ -46,19 +72,32 @@ struct AddEntryView: View {
                         }
                     }
                     .onAppear { start(model) }
+            } else {
+                ContentUnavailableView("No Such Entry", systemImage: "questionmark.folder",
+                                       description: Text("It was deleted on another device."))
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close", systemImage: "xmark") { dismiss() }
+                        }
+                    }
             }
         }
-        .alert("Couldn’t Add", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
+        .alert("Couldn’t Save", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
             Button("OK") { failure = nil }
         } message: {
             Text(failure ?? "")
         }
     }
 
+    private var isTransfer: Bool {
+        if case .account = payee { true } else { false }
+    }
+
     private func form(_ model: LedgerModel) -> some View {
         let other: LedgerModel.Account? = if case .account(let id) = payee { model.account(id) } else { nil }
         let type = model.account(account)?.type
         let showsEnvelope = other.map { $0.type != type } ?? (type == .budget)
+        let noun = other == nil ? "Transaction" : "Transfer"
         return Form {
             Section {
                 VStack(spacing: 12) {
@@ -69,12 +108,13 @@ struct AddEntryView: View {
                     .pickerStyle(.segmented)
                     .frame(width: 180)
                     AmountField(cents: $cents, sign: cents == 0 ? "" : income ? "+" : "−",
-                                tone: income ? .pnPositiveInk : .pnInk, autofocus: true)
+                                tone: income ? .pnPositiveInk : .pnInk, autofocus: editing == nil)
                 }
+                .disabled(split)
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
-            if !frequent.isEmpty {
+            if !frequent.isEmpty && editing == nil {
                 Section {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
@@ -89,11 +129,15 @@ struct AddEntryView: View {
             }
             Section {
                 NavigationLink(value: Step.payee) {
-                    LabeledContent("Payee") {
+                    LabeledContent(other == nil ? "Payee" : "Transfer") {
                         Text(payeeLabel(model, other)).foregroundStyle(payee == .none ? Color.pnInkFaint : Color.pnInk)
                     }
                 }
-                if showsEnvelope {
+                if split {
+                    LabeledContent("Envelope") {
+                        Text("Split").foregroundStyle(Color.pnInkMuted)
+                    }
+                } else if showsEnvelope {
                     NavigationLink(value: Step.envelope) {
                         LabeledContent("Envelope") {
                             if let envelope {
@@ -111,12 +155,32 @@ struct AddEntryView: View {
                     account = $0
                     accountPicked = true
                 }) {
-                    ForEach(model.accounts.filter { !$0.archived && $0.id != other?.id }) { Text($0.name).tag($0.id) }
+                    ForEach(model.accounts.filter { !$0.archived && $0.id != other?.id || $0.id == account }) {
+                        Text($0.name).tag($0.id)
+                    }
                 }
-                DatePicker("Date", selection: $date, displayedComponents: .date)
-                TextField("Note", text: $note)
+                DatePicker("Date", selection: Binding { date } set: {
+                    date = $0
+                    datePicked = true
+                }, displayedComponents: .date)
+                if !split {
+                    TextField("Note", text: $note)
+                }
+                if editing != nil {
+                    Toggle("Cleared", isOn: $cleared)
+                }
+            } footer: {
+                if split {
+                    Text("Its amount is split across envelopes. Change the split in the web app.")
+                }
             }
             .font(.pnBody)
+            if editing != nil {
+                Section {
+                    Button("Delete \(noun)", role: .destructive) { delete() }
+                        .frame(maxWidth: .infinity)
+                }
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: income) { _, income in
@@ -125,15 +189,15 @@ struct AddEntryView: View {
             if income && envelope == nil { envelope = LedgerModel.inflow }
             if !income && envelope == LedgerModel.inflow { envelope = nil }
         }
-        .navigationTitle(other == nil ? "Add Transaction" : "Add Transfer")
+        .navigationTitle(editing == nil ? "Add \(noun)" : "Edit \(noun)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel", systemImage: "xmark") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Add", systemImage: "checkmark") { save(showsEnvelope) }
-                    .disabled(cents == 0 || account.isEmpty)
+                Button(editing == nil ? "Add" : "Save", systemImage: "checkmark") { save(showsEnvelope) }
+                    .disabled((cents == 0 && !split) || account.isEmpty)
             }
         }
     }
@@ -163,10 +227,31 @@ struct AddEntryView: View {
         }
     }
 
-    /// Starts in the account given, else the one added to last, else the first budget account.
+    /// Adding starts in the account given, else the one added to last, else the first budget account; editing, with the
+    /// entry's values.
     private func start(_ model: LedgerModel) {
         guard !started else { return }
         started = true
+        if let editing {
+            guard let e = model.entry(editing.record, account: editing.account) else {
+                missing = true
+                return
+            }
+            cents = abs(e.amount)
+            income = e.amount > 0
+            payee = e.payee
+            account = e.account
+            envelope = e.envelope
+            dated = e.date
+            date = e.date.map(dateOf) ?? Date()
+            note = e.note
+            cleared = e.cleared
+            split = model.isSplit(editing.record)
+            accountPicked = true
+            envelopePicked = e.envelope != nil
+            return
+        }
+        guard case .add(let prefill) = sheet else { return }
         frequent = model.frequentPayees(limit: 8)
         let open = model.accounts.filter { !$0.archived }
         account = prefill.account.flatMap { model.account($0) == nil ? nil : $0 }
@@ -175,6 +260,7 @@ struct AddEntryView: View {
         accountPicked = prefill.account != nil
         envelope = prefill.envelope
         envelopePicked = prefill.envelope != nil
+        datePicked = true
     }
 
     private func choose(_ choice: LedgerModel.NewEntry.Payee, _ model: LedgerModel) {
@@ -188,12 +274,26 @@ struct AddEntryView: View {
     }
 
     private func save(_ showsEnvelope: Bool) {
-        let entry = LedgerModel.NewEntry(account: account, date: plainDate(date), payee: payee,
-                                         envelope: showsEnvelope ? envelope : nil, amount: income ? cents : -cents, note: note)
+        let entry = LedgerModel.NewEntry(account: account, date: datePicked ? plainDate(date) : dated, payee: payee,
+                                         envelope: showsEnvelope ? envelope : nil, amount: income ? cents : -cents,
+                                         note: note, cleared: cleared)
         do {
-            let record = try peanuts.add(entry, in: space)
-            lastAccount = account
-            added(record)
+            if let editing {
+                if let change = try peanuts.edit(editing.record, to: entry, in: space) { done(change, "Saved") }
+            } else {
+                done(try peanuts.add(entry, in: space), "Added")
+                lastAccount = account
+            }
+            dismiss()
+        } catch {
+            failure = "\(error)"
+        }
+    }
+
+    private func delete() {
+        guard let editing else { return }
+        do {
+            done(try peanuts.delete(editing.record, in: space), "Deleted")
             dismiss()
         } catch {
             failure = "\(error)"

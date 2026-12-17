@@ -2,7 +2,7 @@ import PeanutsCore
 import SwiftUI
 
 /// A ledger: a dashboard, its budget by month and its accounts, each tab with its own navigation; updates as syncs
-/// arrive. Above the tabs, adding a transaction, then undoing what was just added or moved.
+/// arrive. Above the tabs, adding a transaction, then undoing what was just changed.
 struct LedgerView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
@@ -14,16 +14,16 @@ struct LedgerView: View {
     /// The ledger picked to switch to, once its sheet is gone.
     @State private var picked: String?
     @State private var settings = false
-    @State private var adding: AddPrefill?
+    @State private var entry: EntrySheet?
     @State private var moving: MovePrefill?
     @State private var done: Done?
 
     enum Page { case dashboard, budget, accounts }
 
-    /// What was just added or moved, to undo.
-    private struct Done: Equatable {
+    /// What just changed, to undo.
+    private struct Done {
         let id = UUID()
-        let record: String
+        let change: Peanuts.Change
         let text: String
     }
 
@@ -56,11 +56,11 @@ struct LedgerView: View {
             }
         }
         .sheet(isPresented: $settings) { SettingsView() }
-        .sheet(item: $adding) { prefill in
-            AddEntryView(space: space, prefill: prefill) { done = Done(record: $0, text: "Added") }
+        .sheet(item: $entry) { sheet in
+            EntryView(space: space, sheet: sheet) { done = Done(change: $0, text: $1) }
         }
         .sheet(item: $moving) { prefill in
-            MoveMoneyView(space: space, prefill: prefill) { done = Done(record: $0, text: "Moved") }
+            MoveMoneyView(space: space, prefill: prefill) { done = Done(change: $0, text: "Moved") }
         }
         .sensoryFeedback(.success, trigger: done?.id) { _, new in new != nil }
         .task(id: done?.id) {
@@ -71,7 +71,7 @@ struct LedgerView: View {
         .onChange(of: QuickActions.shared.addRequested && writable, initial: true) { _, go in
             guard go else { return }
             QuickActions.shared.addRequested = false
-            adding = AddPrefill()
+            entry = .add(AddPrefill())
         }
     }
 
@@ -93,7 +93,8 @@ struct LedgerView: View {
             }
         }
         .tabViewBottomAccessory(isEnabled: writable) { accessory }
-        .environment(\.entering, writable ? Entering(add: { adding = $0 }, move: { moving = $0 }) : nil)
+        .environment(\.entering, writable ? Entering(add: { entry = .add($0) }, move: { moving = $0 }, edit: { entry = .edit($0) },
+                                                      done: { done = Done(change: $0, text: $1) }) : nil)
     }
 
     @ViewBuilder private var accessory: some View {
@@ -104,14 +105,14 @@ struct LedgerView: View {
                 Spacer()
                 Button("Undo") {
                     self.done = nil
-                    try? peanuts.remove(done.record, in: space)
+                    try? peanuts.undo(done.change)
                 }
                 .fontWeight(.semibold)
             }
             .font(.pnBody)
             .padding(.horizontal, 16)
         } else {
-            Button { adding = AddPrefill() } label: {
+            Button { entry = .add(AddPrefill()) } label: {
                 Label("Add Transaction", systemImage: "plus")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

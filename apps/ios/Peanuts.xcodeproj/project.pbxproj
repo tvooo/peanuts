@@ -8,13 +8,13 @@
 
 /* Begin PBXBuildFile section */
 		0B862454CF00A3070B306C4A /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A17EAADDC44D7DC57843AA7 /* ScannerView.swift */; };
-		11B939959B7BA54296D5E593 /* AddEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BC1A86B97733ADD3C723246 /* AddEntryView.swift */; };
 		15905C39B449655BD66D29CF /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98DA652930730F21D0404CEE /* SetupView.swift */; };
 		288BA315FC34D8B153069511 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1269430503F74B7721E0072D /* ContentView.swift */; };
 		306100A77387CAD847E2CF77 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07F9205F427F1EE58845E490 /* Theme.swift */; };
 		456745B8BFBBE9E21100659B /* Entering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 089A274D2E0CFACDFB8C3FB9 /* Entering.swift */; };
 		6F4A4591FBDF0102A69B0F9E /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35328F30C576449642DFFECF /* Pairing.swift */; };
 		76807078A9DB7A3D7AA7D58A /* LedgerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69BC129933EC67949D9D19F9 /* LedgerView.swift */; };
+		9255B12DF10231C6E02C848F /* EntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64C6186F8601A99EEF2D20F /* EntryView.swift */; };
 		93AEACD0149DCDFF7AA248D7 /* MoveMoneyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2BD41AD364E04E0E23D6C3 /* MoveMoneyView.swift */; };
 		96B134AD5003BC25017897F1 /* LedgersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7FFAD0F5331C04A7B52535D /* LedgersView.swift */; };
 		A6248D023477F21358FE3286 /* PeanutsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8243370AF5C73435DC2759F0 /* PeanutsApp.swift */; };
@@ -40,11 +40,11 @@
 		6298798C2831891ED4DC768D /* BudgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetView.swift; sourceTree = "<group>"; };
 		67FBFD36BB088B1925B1DFC9 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
 		69BC129933EC67949D9D19F9 /* LedgerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerView.swift; sourceTree = "<group>"; };
-		7BC1A86B97733ADD3C723246 /* AddEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddEntryView.swift; sourceTree = "<group>"; };
 		8243370AF5C73435DC2759F0 /* PeanutsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeanutsApp.swift; sourceTree = "<group>"; };
 		842737FF308770D594E725E7 /* Peanuts.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Peanuts.entitlements; sourceTree = "<group>"; };
 		9284C91CEB41E9AB9A236F07 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		98DA652930730F21D0404CEE /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		A64C6186F8601A99EEF2D20F /* EntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryView.swift; sourceTree = "<group>"; };
 		AE2BD41AD364E04E0E23D6C3 /* MoveMoneyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveMoneyView.swift; sourceTree = "<group>"; };
 		D7FFAD0F5331C04A7B52535D /* LedgersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgersView.swift; sourceTree = "<group>"; };
 		E90A24599FF99AE278D4233A /* EnvelopeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnvelopeView.swift; sourceTree = "<group>"; };
@@ -76,12 +76,12 @@
 			isa = PBXGroup;
 			children = (
 				67FBFD36BB088B1925B1DFC9 /* AccountsView.swift */,
-				7BC1A86B97733ADD3C723246 /* AddEntryView.swift */,
 				3117FB8416B3B04D3D7B7F3D /* Assets.xcassets */,
 				6298798C2831891ED4DC768D /* BudgetView.swift */,
 				1269430503F74B7721E0072D /* ContentView.swift */,
 				5C62053F1C6FF2C7008A898F /* DashboardView.swift */,
 				089A274D2E0CFACDFB8C3FB9 /* Entering.swift */,
+				A64C6186F8601A99EEF2D20F /* EntryView.swift */,
 				E90A24599FF99AE278D4233A /* EnvelopeView.swift */,
 				9284C91CEB41E9AB9A236F07 /* Info.plist */,
 				D7FFAD0F5331C04A7B52535D /* LedgersView.swift */,
@@ -114,7 +114,7 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		"TEMP_8F1F22DE-32F7-463D-8EE4-1805FA00B88D" /* .claude */ = {
+		"TEMP_F8F6E73E-39F5-48E5-B9EC-30007CE9E4FD" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -198,11 +198,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				AF1FB221DB6B0F855372FAAE /* AccountsView.swift in Sources */,
-				11B939959B7BA54296D5E593 /* AddEntryView.swift in Sources */,
 				F74F1E505B6AE78DE634A5A5 /* BudgetView.swift in Sources */,
 				288BA315FC34D8B153069511 /* ContentView.swift in Sources */,
 				B3242E72F860D33473ACB1C8 /* DashboardView.swift in Sources */,
 				456745B8BFBBE9E21100659B /* Entering.swift in Sources */,
+				9255B12DF10231C6E02C848F /* EntryView.swift in Sources */,
 				EA892EAB60ADF4F9C6B65E0A /* EnvelopeView.swift in Sources */,
 				76807078A9DB7A3D7AA7D58A /* LedgerView.swift in Sources */,
 				96B134AD5003BC25017897F1 /* LedgersView.swift in Sources */,

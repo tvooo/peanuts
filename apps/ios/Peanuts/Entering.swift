@@ -9,6 +9,13 @@ struct AddPrefill: Identifiable, Equatable {
     var envelope: String?
 }
 
+/// An entry to edit; a transfer as seen from `account`.
+struct EditRequest: Identifiable, Equatable {
+    let id = UUID()
+    let record: String
+    var account: String?
+}
+
 /// What the move sheet starts with.
 struct MovePrefill: Identifiable, Equatable {
     let id = UUID()
@@ -18,10 +25,13 @@ struct MovePrefill: Identifiable, Equatable {
     var amount = 0
 }
 
-/// Opens the add and move sheets.
+/// Opens the entry and move sheets, and offers to undo a change.
 struct Entering: Equatable {
     let add: (AddPrefill) -> Void
     let move: (MovePrefill) -> Void
+    let edit: (EditRequest) -> Void
+    /// Shows that something changed, to undo: "Deleted".
+    let done: (Peanuts.Change, String) -> Void
 
     /// One ledger's are all alike.
     nonisolated static func == (a: Entering, b: Entering) -> Bool { true }
@@ -36,6 +46,12 @@ extension EnvironmentValues {
 func plainDate(_ date: Date) -> String {
     let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+}
+
+/// A plain date as a date in this iPhone's calendar.
+func dateOf(_ plain: String) -> Date {
+    let p = plain.split(separator: "-").map { Int($0)! }
+    return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))!
 }
 
 /// The month index (year × 12 + month − 1) of a date in this iPhone's calendar.
@@ -188,19 +204,21 @@ struct PayeePicker: View {
     let model: LedgerModel
     /// The account the entry is in.
     let account: String
+    var payees = true
+    var transfers = true
     let pick: (LedgerModel.NewEntry.Payee) -> Void
     @State private var query = ""
     @FocusState private var searching: Bool
 
     var body: some View {
         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let payees = model.allPayees.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
-        let accounts = model.accounts.filter {
+        let payees = !self.payees ? [] : model.allPayees.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
+        let accounts = !transfers ? [] : model.accounts.filter {
             !$0.archived && $0.id != account && (typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed))
         }
         let exact = payees.contains { $0.name.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         List {
-            if !typed.isEmpty && !exact {
+            if self.payees && !typed.isEmpty && !exact {
                 Section {
                     choose(.new(typed)) {
                         Label("Add “\(typed)”", systemImage: "plus.circle.fill").foregroundStyle(Color.pnSelection)
@@ -228,10 +246,11 @@ struct PayeePicker: View {
                 }
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Payee or account")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: !self.payees ? "Account" : transfers ? "Payee or account" : "Payee")
         .searchFocused($searching)
         .onAppear { searching = true }
-        .navigationTitle("Payee")
+        .navigationTitle(self.payees ? "Payee" : "Account")
         .navigationBarTitleDisplayMode(.inline)
     }
 

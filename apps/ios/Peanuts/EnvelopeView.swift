@@ -56,7 +56,7 @@ struct EnvelopeView: View {
                     SectionBand { Label12("Moves") }
                 }
                 Section {
-                    ForEach(rows) { EntryRow(row: $0, detail: $0.account, dated: true) }
+                    ForEach(rows) { EditableEntry(space: space, row: $0, detail: $0.account, dated: true) }
                     if rows.isEmpty { empty("Nothing this month.") }
                 } header: {
                     SectionBand { Label12("Activity") }

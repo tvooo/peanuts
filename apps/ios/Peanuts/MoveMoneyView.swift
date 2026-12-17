@@ -29,8 +29,8 @@ struct MoveMoneyView: View {
     @Environment(\.dismiss) private var dismiss
     let space: String
     let prefill: MovePrefill
-    /// Runs with the move's record.
-    let moved: (String) -> Void
+    /// Runs with the move, to undo.
+    let moved: (Peanuts.Change) -> Void
 
     @State private var cents = 0
     @State private var from: String?
@@ -124,8 +124,8 @@ struct MoveMoneyView: View {
     private func save() {
         guard let from, let to else { return }
         do {
-            if let record = try peanuts.move(cents, from: from, to: to, month: prefill.month, note: note, in: space) {
-                moved(record)
+            if let change = try peanuts.move(cents, from: from, to: to, month: prefill.month, note: note, in: space) {
+                moved(change)
             }
             dismiss()
         } catch {
