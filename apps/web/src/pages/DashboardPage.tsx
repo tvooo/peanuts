@@ -6,6 +6,7 @@ import { Link, useNavigate } from "react-router";
 import { CreateAccountModal } from "@/components/CreateAccountModal";
 import { Currency } from "@/components/Currency";
 import { Figure, PageHeader } from "@/components/Page";
+import { AmountCell } from "@/components/Table";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
@@ -99,29 +100,52 @@ export const DashboardPage = observer(function DashboardPage() {
       </PageHeader>
 
       <div className="grid max-w-6xl items-start gap-x-16 gap-y-10 px-8 py-8 lg:grid-cols-2">
-        <Section title="Needs attention">
-          {attention.length === 0 ? (
-            <p className="flex items-center gap-2 py-3 text-sm text-ink-muted">
-              <CircleCheck size={16} className="text-positive" />
-              Nothing to do. Everything is categorized and covered.
-            </p>
-          ) : (
-            <List>
-              {attention.map((item) => (
-                <ListLink key={item.key} to={item.to}>
-                  <CircleAlert size={16} className="shrink-0 text-issue" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm font-semibold">{item.title}</span>
-                    <span className="truncate text-xs text-ink-muted">{item.detail}</span>
-                  </span>
-                  {item.amount !== undefined && (
-                    <Currency className="text-sm text-negative-ink" amount={item.amount} />
-                  )}
-                </ListLink>
-              ))}
-            </List>
-          )}
-        </Section>
+        <div className="flex flex-col gap-10">
+          <Section title="Needs attention">
+            {attention.length === 0 ? (
+              <p className="flex items-center gap-2 py-3 text-sm text-ink-muted">
+                <CircleCheck size={16} className="text-positive" />
+                Nothing to do. Everything is categorized and covered.
+              </p>
+            ) : (
+              <List>
+                {attention.map((item) => (
+                  <ListLink key={item.key} to={item.to}>
+                    <CircleAlert size={16} className="shrink-0 text-issue" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm font-semibold">{item.title}</span>
+                      <span className="truncate text-xs text-ink-muted">{item.detail}</span>
+                    </span>
+                    {item.amount !== undefined && (
+                      <Currency className="text-sm text-negative-ink" amount={item.amount} />
+                    )}
+                  </ListLink>
+                ))}
+              </List>
+            )}
+          </Section>
+
+          <Section title="Favorites">
+            {ledger.favoritedBudgets.length === 0 ? (
+              <p className="py-3 text-sm text-ink-muted">
+                Star envelopes in the budget to see what they have left here.
+              </p>
+            ) : (
+              <List>
+                {ledger.favoritedBudgets.map((budget) => (
+                  <ListLink key={budget.id} to="/budget">
+                    <span className="min-w-0 flex-1 truncate text-sm">{budget.name}</span>
+                    <AmountCell
+                      amount={ledger.budgetAvailableForMonth(budget, month)}
+                      highlightNegativeAmount
+                      chip
+                    />
+                  </ListLink>
+                ))}
+              </List>
+            )}
+          </Section>
+        </div>
 
         <div className="flex flex-col gap-10">
           {ledger.savingsGoals.length > 0 && (

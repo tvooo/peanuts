@@ -16,7 +16,7 @@ import { useState } from "react";
 import { Link, NavLink } from "react-router";
 import { CreateAccountModal } from "@/components/CreateAccountModal";
 import { Currency } from "@/components/Currency";
-import { PeanutMark } from "@/components/PeanutMark";
+import { PeanutLogo } from "@/components/PeanutLogo";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SyncStatus } from "@/features/sync/SyncStatus";
@@ -50,9 +50,7 @@ export const Sidebar = observer(function Sidebar() {
   return (
     <aside className="flex h-screen w-60 shrink-0 flex-col">
       <div className="flex h-16 shrink-0 items-center gap-2 px-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-positive-soft text-positive-ink">
-          <PeanutMark size={20} />
-        </div>
+        <PeanutLogo size={32} />
         <strong className="truncate text-sm">{ledger?.name}</strong>
         <Button
           asChild

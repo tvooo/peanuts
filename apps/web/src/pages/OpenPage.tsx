@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 import { type Device, download, saveSnapshotIfMany } from "@/app/device";
 import { notify } from "@/app/toast";
 import { Field } from "@/components/Field";
-import { PeanutMark } from "@/components/PeanutMark";
+import { PeanutLogo } from "@/components/PeanutLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -114,9 +114,7 @@ export const OpenPage = observer(function OpenPage() {
     <main className="flex min-h-screen grow items-center justify-center bg-ground p-6">
       <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-float">
         <div className="flex items-center gap-3 px-6 pt-6 pb-5">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-positive-soft text-positive-ink">
-            <PeanutMark size={26} />
-          </div>
+          <PeanutLogo size={40} />
           <div>
             <h1 className="text-lg font-bold tracking-tight">Peanuts</h1>
             <p className="text-sm text-ink-muted">Envelope budgeting, encrypted on your devices.</p>
