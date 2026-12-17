@@ -99,6 +99,15 @@
 "savings": [
 "o_244c527275109b9a62373c8f1b927d9d"
 ],
+"payees": [
+["p_153457ac50c9e4e5ebf86c2dd94e3cef","Kaufhaus",null],
+["p_17acc2621e7607cd04fe25dde6f95b69","Unknown shop",null],
+["p_1c993e4031df78fc5174b7ec99f0e1ce","Kino am Markt","b_6d91e242aa3da6ab944383138da95945"],
+["p_36d15a81027e255b4f6cc6bbec2c05b6","Lidl",null],
+["p_3786057d350e1607be00d234d0cf2a82","Freenet","b_1280e12a5ebedb28985f03a2d639a927"],
+["p_79e3f4ee56ea962e0489345209bca4dc","Späti","b_6d91e242aa3da6ab944383138da95945"],
+["p_94144523cb8ef5f5496950e828956ea0","Arbeitgeber GmbH","b_8fbc7442f6d2a3dafaba974c42df9eda"]
+],
 "budget": {
 "2026-10": [0,[0,0],[0,150334],[[0,0,0],[0,0,0],[0,-1000,-1000],[0,0,0]]],
 "2026-11": [150334,[306234,226234],[80000,-75900],[[60000,-60000,0],[2000,-1999,1],[8000,-2400,4600],[10000,0,10000]]],

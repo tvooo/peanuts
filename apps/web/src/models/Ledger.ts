@@ -1111,13 +1111,19 @@ export class Ledger {
   }
 
   /**
-   * The category of the payee's latest transaction in a budget account, if any.
+   * The category of the payee's latest transaction in a budget account, if any; of those on one
+   * day, the one made last, then the greatest ID
    */
   getLastBudgetForPayee(payeeId: string): Budget | undefined {
     if (this._payeeBudgetVersion !== this._version) {
       const map = new Map<string, Budget>();
       const dated = this.transactions.filter((t) => t.date);
-      dated.sort((a, b) => a.date!.getTime() - b.date!.getTime());
+      dated.sort(
+        (a, b) =>
+          a.date!.getTime() - b.date!.getTime() ||
+          (a.created ?? 0) - (b.created ?? 0) ||
+          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      );
       for (const t of dated) {
         const budget = t.postings[0]?.budget;
         if (t.needsCategory && t.payee && budget) map.set(t.payee.id, budget);

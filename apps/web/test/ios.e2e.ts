@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { addEnrollment, pendingRecovery } from "@/models/identity";
 import { Ledger } from "@/models/Ledger";
 import { ledgerFileRecords } from "@/models/ledgerFile";
+import { INFLOW_ID } from "@/models/Budget";
 import { approve, verifyPerson } from "@/models/members";
 import { createLedger } from "@/models/session";
 import { Server, TestDevice } from "./server";
@@ -113,12 +114,33 @@ test("the iOS core pairs, enrolls, syncs and decrypts", async () => {
   expect(run.status, out).toBe(0);
   expect(out).toMatch(/RealServer passed/);
 
-  // The phone wrote only that it used the enrollment
+  // The phone used the enrollment, and added a transaction and a move to "Home" as the web would
   await synced(tim);
   const after = await cells(tim);
   const changed = [...after]
     .filter(([k, c]) => before.get(k)?.hlc !== c.hlc)
     .map(([k, c]) => [k, c.value]);
   const record = [...before.keys()].find((k) => /\/e_\w+\/identity$/.test(k));
-  expect(changed).toEqual([[record, "null"]]);
+  expect(changed.filter(([k]) => !k.startsWith(`${home}/`))).toEqual([[record, "null"]]);
+  const ledger = new Ledger(tim.session.client, home, { me: fp(tim) });
+  const added = ledger.transactions.find((t) => t.postings[0]?.note === "e2e");
+  const envelope = added?.postings[0]?.budget;
+  expect(added && [added.payee?.name, added.amount, added.status, added.isSplit]).toEqual([
+    "Bäckerei",
+    -1234,
+    "open",
+    false,
+  ]);
+  expect(envelope).toBeTruthy();
+  const moved = ledger.moves.find((m) => m.note === "e2e");
+  expect(moved && [moved.from?.id, moved.to, moved.amount, moved.by]).toEqual([
+    INFLOW_ID,
+    envelope,
+    500,
+    fp(tim),
+  ]);
+  // Every cell the phone wrote to "Home" belongs to one of the three records
+  const written = new Set([added?.id, added?.payee?.id, moved?.id]);
+  for (const [k] of changed.filter(([k]) => k.startsWith(`${home}/`)))
+    expect(written).toContain(k.split("/")[1]);
 }, 900_000);

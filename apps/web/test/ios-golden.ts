@@ -4,9 +4,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { compareBytes, derivedId, MemoryStorage, MIN_HLC, type Write } from "@peanuts/sync";
 import { test, vi } from "vitest";
+import { addNewEntries } from "@/features/budget/newEntries";
+import type { Account } from "@/models/Account";
 import { type Budget, INFLOW_ID } from "@/models/Budget";
 import { Ledger } from "@/models/Ledger";
+import { Payee } from "@/models/Payee";
 import { importLedger, openSession } from "@/models/session";
+import { Transaction, TransactionPosting } from "@/models/Transaction";
+import { Transfer } from "@/models/Transfer";
 
 const TODAY = "2026-12-09";
 const root = new URL("../../../", import.meta.url).pathname;
@@ -344,11 +349,177 @@ function golden({ ledger, session, space }: Imported) {
       b.goal && [b.goal.id, b.goal.type, b.goal.targetAmount],
     ]),
     savings: ledger.savingsGoals.map((g) => g.id),
+    payees: ledger.payees
+      .map((p) => [p.id, p.name, ledger.getLastBudgetForPayee(p.id)?.id ?? null])
+      .sort((a, b) => compareBytes(a[0] as string, b[0] as string)),
     budget,
     moves,
     register,
     records,
   };
+}
+
+/** Entries and moves made on the starter sample as the web makes them, with the cells written */
+async function made() {
+  const { session, space } = await imported(
+    JSON.parse(readFileSync(`${root}samples/starter.json`, "utf8"))
+  );
+  const now = Date.UTC(2026, 11, 9, 11);
+  let written: Write[] = [];
+  const client = {
+    replica: session.client.replica,
+    generate: () => session.client.generate(),
+    set: (writes: Write[]) => {
+      written.push(...writes);
+      return session.client.set(writes);
+    },
+  };
+  const ledger = new Ledger(client, space, {
+    me: session.me.fingerprint,
+    today: TODAY,
+    now: () => now,
+  });
+  const old = (prefix: string, id: string) => derivedId(prefix, `file|${id}`);
+  const giro = ledger.getAccountByID(old("a", "acc2"))!;
+  const pension = ledger.getAccountByID(old("a", "acc4"))!;
+  const payee = ledger.payees.find((p) => ledger.getLastBudgetForPayee(p.id))!;
+  const cases: unknown[] = [];
+  /** `ids`: the IDs the iOS core is to use, by prefix; by default those of the records written */
+  const record = async (
+    input: Record<string, unknown>,
+    act: () => void,
+    ids?: Record<string, string>
+  ) => {
+    written = [];
+    act();
+    await ledger.settled();
+    const cells = written.map((w) => [w.record, w.field, w.value]);
+    cells.sort((a, b) => compareBytes(`${a[0]}/${a[1]}`, `${b[0]}/${b[1]}`));
+    ids ??= Object.fromEntries(written.map((w) => [w.record.split("_")[0], w.record]));
+    cases.push({ ...input, ids, now, writes: cells });
+  };
+
+  const entry = (
+    name: string,
+    e: {
+      account: Account;
+      payee?: Payee | null;
+      transferTo?: Account;
+      envelope?: Budget | null;
+      amount: number;
+      note?: string;
+      cleared?: boolean;
+    }
+  ) => {
+    const ids = {
+      t: derivedId("t", `made|${name}`),
+      x: derivedId("x", `made|${name}`),
+      p: derivedId("p", `made|${name}`),
+    };
+    const isNew = e.payee && !ledger.isLive(e.payee);
+    const input = {
+      kind: "entry",
+      name,
+      account: e.account.id,
+      date: TODAY,
+      payee: e.transferTo
+        ? { account: e.transferTo.id }
+        : e.payee
+          ? isNew
+            ? { new: e.payee.name }
+            : { existing: e.payee.id }
+          : null,
+      envelope: e.envelope?.id ?? null,
+      amount: e.amount,
+      note: e.note ?? "",
+      cleared: e.cleared ?? false,
+    };
+    return record(
+      input,
+      () =>
+        ledger.act(() => {
+          if (e.transferTo) {
+            const out = e.amount < 0;
+            const x = new Transfer({ ledger, id: ids.x });
+            x.date = new Date(`${TODAY}T00:00`);
+            x.fromAccount = out ? e.account : e.transferTo;
+            x.toAccount = out ? e.transferTo : e.account;
+            x.amount = Math.abs(e.amount);
+            x.note = e.note ?? "";
+            x.budget = x.isCrossType ? (e.envelope ?? null) : null;
+            if (e.cleared) {
+              if (out) x.fromStatus = "cleared";
+              else x.toStatus = "cleared";
+            }
+            addNewEntries(ledger, x);
+            ledger.add(x);
+            return;
+          }
+          const t = new Transaction({ ledger, id: ids.t });
+          t.account = e.account;
+          t.date = new Date(`${TODAY}T00:00`);
+          t.payee = e.payee ?? null;
+          const posting = new TransactionPosting({ ledger });
+          posting.budget = e.account.type === "tracking" ? null : (e.envelope ?? null);
+          posting.amount = e.amount;
+          posting.note = e.note ?? "";
+          t.postings = [posting];
+          if (e.cleared) t.status = "cleared";
+          addNewEntries(ledger, t);
+          ledger.add(t);
+        }),
+      ids
+    );
+  };
+  const named = (name: string, id: string) => {
+    const p = new Payee({ ledger, id });
+    p.name = name;
+    return p;
+  };
+  const envelope = ledger.getLastBudgetForPayee(payee.id)!;
+  await entry("existing", { account: giro, payee, envelope, amount: -1234 });
+  await entry("new", {
+    account: giro,
+    payee: named('Bäckerei "Schmidt"', derivedId("p", "made|new")),
+    envelope,
+    amount: -450,
+    note: "Brötchen",
+    cleared: true,
+  });
+  await entry("same name", {
+    account: giro,
+    payee: named(` ${payee.name.toUpperCase()} `, derivedId("p", "made|same name")),
+    amount: 2000,
+  });
+  await entry("no payee", { account: giro, amount: 0 });
+  await entry("tracking", { account: pension, payee, envelope, amount: -300 });
+  await entry("transfer out", {
+    account: giro,
+    transferTo: pension,
+    envelope,
+    amount: -5000,
+    note: "Savings",
+    cleared: true,
+  });
+  await entry("transfer in", { account: giro, transferTo: pension, amount: 1500, cleared: true });
+
+  const inflow = ledger.getInflowBudget()!;
+  const move = (name: string, from: Budget, to: Budget, amount: number, note: string) => {
+    const input = {
+      kind: "move",
+      name,
+      from: from.id,
+      to: to.id,
+      month: "2026-12",
+      amount,
+      note,
+      by: session.me.fingerprint,
+    };
+    return record(input, () => ledger.moveAssigned(from, to, new Date(2026, 11, 1), amount, note));
+  };
+  await move("assign", inflow, envelope, 5000, "");
+  await move("back", inflow, envelope, -700, "Too much");
+  return cases;
 }
 
 /** One line per record, month and row, so that diffs stay readable */
@@ -374,6 +545,7 @@ test("writes the iOS core's golden figures", { timeout: 600_000 }, async () => {
       golden(await imported(JSON.parse(readFileSync(`${root}samples/${name}.json`, "utf8"))))
     );
   write("edge", golden(await edge()));
+  write("made", { cases: await made() });
   const anon = `${root}anon-budget.json`;
   if (existsSync(anon))
     write("anon", golden(await imported(JSON.parse(readFileSync(anon, "utf8")))));

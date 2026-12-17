@@ -1,7 +1,7 @@
 import Foundation
 
 /// A ledger's live records, links resolved, and its figures, as `Ledger` in apps/web/src/models/Ledger.ts computes them
-/// (docs/sync.md §9.2, §9.5). Read-only: it never writes and never generates occurrences.
+/// (docs/sync.md §9.2, §9.5). It never generates occurrences; `Peanuts` writes the new records it lays out (Writing.swift).
 public final class LedgerModel {
     public enum AccountType: String, Sendable { case budget, tracking }
 
@@ -171,8 +171,8 @@ public final class LedgerModel {
     /// Transactions and transfers hidden because their account isn't live.
     public let orphans: Int
     let moves: [Move]
-    private let payees: [String: String]
-    private let accountById: [String: Account]
+    let payees: [String: String]
+    let accountById: [String: Account]
     private let envelopeById: [String: Envelope]
     /// Each envelope's newest goal that isn't archived.
     private let goalByEnvelope: [String: Goal]

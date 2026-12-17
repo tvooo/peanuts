@@ -30,6 +30,26 @@ private let expected: [String?] = {
     return items.map(\.string)
 }()
 
+/// Adds a transaction with a new payee and moves money in "Home"; ios.e2e.ts checks what the web reads of them.
+@MainActor
+private func addsAndMoves(_ p: Peanuts) async throws {
+    let space = try #require(input?["home"]?["id"]?.string)
+    #expect(p.canWrite(space))
+    let model = try #require(p.model(space))
+    let account = try #require(model.accounts.first { $0.type == .budget && !$0.archived }).id
+    let envelope = try #require(model.sections.first { !$0.envelopes.isEmpty }?.envelopes.first).id
+    let entry = LedgerModel.NewEntry(account: account, date: model.today, payee: .new("Bäckerei"), envelope: envelope,
+                                     amount: -1234, note: "e2e")
+    let added = try p.add(entry, in: space)
+    let moved = try #require(try p.move(500, from: LedgerModel.inflow, to: envelope, month: model.month, note: "e2e", in: space))
+    let after = try #require(p.model(space))
+    #expect(after.register(account).contains { $0.id == added && $0.amount == -1234 && $0.payee == "Bäckerei" })
+    #expect(after.moves(envelope: envelope, month: model.month).contains { $0.id == moved && $0.amount == 500 })
+    #expect(p.pending > 0)
+    await p.sync()
+    #expect(p.pending == 0)
+}
+
 @Suite(.serialized, .enabled(if: input != nil))
 @MainActor
 struct RealServer {
@@ -50,6 +70,7 @@ struct RealServer {
             #expect(p.ledgers.last?.id == given("waiting"))
             try expectFigures(p)
             #expect(p.pending == 0)
+            try await addsAndMoves(p)
             // The code is used
             await #expect(throws: Peanuts.PairError.badCode) { try await p.pair(link: link, device: "iPhone") }
             await p.close()

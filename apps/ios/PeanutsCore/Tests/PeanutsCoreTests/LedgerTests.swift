@@ -88,6 +88,8 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
         [d[0].string!, d[1].string!, d[2].items.isEmpty ? "-" : "\(d[2][0].string!) \(d[2][1].string!) \(d[2][2].int)"]
     })
     check("savings", m.savingsGoals.map(\.id), g["savings"]!.items.map { $0.string! })
+    check("payees", m.allPayees.map { "\($0.id) \($0.name) \(m.lastEnvelope(payee: $0.id) ?? "-")" }.sorted(),
+          g["payees"]!.items.map { "\($0[0].string!) \($0[1].string!) \($0[2].string ?? "-")" })
     for (month, list) in g["moves"]!.pairs {
         let index = PlainDate.month(.string(month))!
         var want: [String: [String]] = [:]
@@ -133,6 +135,48 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
         let (g, model) = try load("anon")
         let found = differences(g, model)
         #expect(found.isEmpty, "\(found.count) differences: \(found.prefix(10).joined(separator: "\n"))")
+    }
+
+    /// Entries and moves make the cells the web makes for them.
+    @Test func made() throws {
+        let (_, model) = try load("starter")
+        let cases = try #require(JSON.parse(try String(contentsOf: goldenDir.appending(path: "made.json"), encoding: .utf8)))
+        #expect(cases["cases"]!.items.count == 9)
+        for c in cases["cases"]!.items {
+            let ids = Dictionary(uniqueKeysWithValues: c["ids"]!.pairs.map { ($0.0, $0.1.string!) })
+            let newId = { (prefix: String) in ids[prefix]! }
+            let now = c["now"]!.int
+            let made: [Write]?
+            if c["kind"]!.string == "move" {
+                made = model.writes(move: c["amount"]!.int, from: c["from"]!.string!, to: c["to"]!.string!,
+                                    month: PlainDate.month(c["month"])!, note: c["note"]!.string!, by: c["by"]!.string,
+                                    now: now, newId: newId)?.writes
+            } else {
+                let p = c["payee"]!
+                let payee: LedgerModel.NewEntry.Payee =
+                    if let id = p["existing"]?.string { .existing(id) }
+                    else if let name = p["new"]?.string { .new(name) }
+                    else if let id = p["account"]?.string { .account(id) }
+                    else { .none }
+                let entry = LedgerModel.NewEntry(account: c["account"]!.string!, date: c["date"]!.string!, payee: payee,
+                                                 envelope: c["envelope"]!.string, amount: c["amount"]!.int,
+                                                 note: c["note"]!.string!, cleared: c["cleared"]!.bool!)
+                made = model.writes(entry, now: now, newId: newId).writes
+            }
+            let got = (made ?? []).map { "\($0.key.record) \($0.key.field) \($0.value.text)" }.sorted()
+            let want = c["writes"]!.items.map { "\($0[0].string!) \($0[1].string!) \($0[2].text)" }.sorted()
+            #expect(got == want, "\(c["name"]!.string!)")
+            #expect((made ?? []).allSatisfy { $0.key.space == model.space })
+        }
+    }
+
+    @Test func frequentPayees() throws {
+        let (_, model) = try load("household")
+        let top = model.frequentPayees(limit: 5)
+        #expect(top.count == 5)
+        #expect(Set(top.map(\.id)).count == 5)
+        let used = Set(model.transactions.compactMap(\.payee))
+        #expect(top.allSatisfy { used.contains($0.id) })
     }
 
     @Test func currency() {
