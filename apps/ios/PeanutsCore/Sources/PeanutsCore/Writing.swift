@@ -61,7 +61,7 @@ extension LedgerModel {
     }
 }
 
-// MARK: New records
+// MARK: Entries
 
 extension LedgerModel {
     /// A transaction, or a transfer when the payee is an account. Amounts in cents, negative for money out.
@@ -76,7 +76,8 @@ extension LedgerModel {
         }
 
         public var account: String
-        public var date: String
+        /// Nil only for an entry that has no date.
+        public var date: String?
         public var payee: Payee
         /// Ignored in a tracking account, and in a transfer between accounts of one type.
         public var envelope: String?
@@ -84,7 +85,7 @@ extension LedgerModel {
         public var note: String
         public var cleared: Bool
 
-        public init(account: String, date: String, payee: Payee = .none, envelope: String? = nil, amount: Int,
+        public init(account: String, date: String?, payee: Payee = .none, envelope: String? = nil, amount: Int,
                     note: String = "", cleared: Bool = false) {
             self.account = account
             self.date = date
@@ -94,6 +95,27 @@ extension LedgerModel {
             self.note = note
             self.cleared = cleared
         }
+    }
+
+    /// A shown entry's values, to edit: a transfer as seen from `account` if that's one of its sides, else from its budget
+    /// side. A split transaction's amount is its total, with no envelope or note.
+    public func entry(_ record: String, account: String? = nil) -> NewEntry? {
+        if let t = transaction(record) {
+            let posting = t.postings.count == 1 ? t.postings[0] : nil
+            return NewEntry(account: t.account, date: t.date, payee: t.payee.map { .existing($0) } ?? .none,
+                            envelope: posting?.envelope, amount: t.amount, note: posting?.note ?? "", cleared: t.cleared)
+        }
+        guard let x = transfer(record) else { return nil }
+        let side = account.flatMap { $0 == x.from || $0 == x.to ? $0 : nil }
+            ?? (accountById[x.from]?.type == .tracking ? x.to : x.from)
+        let out = side == x.from
+        return NewEntry(account: side, date: x.date, payee: .account(out ? x.to : x.from), envelope: x.envelope,
+                        amount: out ? -x.amount : x.amount, note: x.note, cleared: out ? x.fromCleared : x.toCleared)
+    }
+
+    /// Whether a transaction has other than one posting: a split, or none. Editing keeps its postings.
+    public func isSplit(_ record: String) -> Bool {
+        transaction(record).map { $0.postings.count != 1 } ?? false
     }
 
     /// The cells that add `entry`, as `Ledger.add` writes them: fields that aren't their default, and `created`.
@@ -112,7 +134,7 @@ extension LedgerModel {
             let out = entry.amount < 0
             let crosses = accountType != (accountById[other]?.type ?? .budget)
             record(id, [
-                ("date", .string(entry.date)),
+                ("date", entry.date.map(JSON.string)),
                 ("from", .string(out ? entry.account : other)),
                 ("to", .string(out ? other : entry.account)),
                 ("amount", entry.amount == 0 ? nil : .int(abs(entry.amount))),
@@ -123,30 +145,84 @@ extension LedgerModel {
             return (id, writes)
         }
 
-        var payee: String?
-        switch entry.payee {
-        case .existing(let id): payee = id
-        case .new(let name):
-            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let same = payees.first(where: { Self.sameName($0.value, name) }) {
-                payee = same.key
-            } else {
-                payee = newId("p")
-                record(payee!, [("name", name.isEmpty ? nil : .string(name))])
-            }
-        case .none, .account: break
-        }
+        let (payee, payeeWrites) = payee(entry.payee, now: now, newId: newId)
+        writes += payeeWrites
         let id = newId("t")
         let envelope = accountType == .tracking ? nil : entry.envelope
-        let posting = JSON.object([("envelope", envelope.map(JSON.string) ?? .null), ("amount", .int(entry.amount)), ("note", .string(note))])
         record(id, [
             ("account", .string(entry.account)),
-            ("date", .string(entry.date)),
+            ("date", entry.date.map(JSON.string)),
             ("payee", payee.map(JSON.string)),
-            ("postings", .array([posting])),
+            ("postings", .array([Self.json(Posting(envelope: envelope, amount: entry.amount, note: note))])),
             ("status", entry.cleared ? .string("cleared") : nil),
         ])
         return (id, writes)
+    }
+
+    /// The cells that change a shown entry to `entry`, as `Ledger.save` writes them: the fields whose values change, with
+    /// their values before, to undo. A split transaction keeps its postings; an envelope that doesn't count, in a tracking
+    /// account or on a transfer between accounts of one type, is kept. Nil if the entry isn't shown, or `entry` would
+    /// turn a transaction into a transfer or back.
+    func writes(editing record: String, to entry: NewEntry, now: Int,
+                newId: (String) -> String = ID.new) -> (writes: [Write], undo: [Write])? {
+        let status = { (cleared: Bool) in JSON.string(cleared ? "cleared" : "open") }
+        let note = { (new: String, old: String) in new == old ? old : new.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var extra: [Write] = []
+        let before: [(String, JSON)]
+        let after: [(String, JSON)]
+        if let t = transaction(record) {
+            if case .account = entry.payee { return nil }
+            before = [
+                ("account", .string(t.account)), ("date", t.date.map(JSON.string) ?? .null), ("payee", t.payee.map(JSON.string) ?? .null),
+                ("postings", .array(t.postings.map(Self.json))), ("status", status(t.cleared)),
+            ]
+            let resolved = payee(entry.payee, now: now, newId: newId)
+            let payee = resolved.id
+            extra = resolved.writes
+            var postings = t.postings
+            if let old = postings.first, postings.count == 1 {
+                let envelope = accountById[entry.account]?.type == .tracking ? old.envelope : entry.envelope
+                postings = [Posting(envelope: envelope, amount: entry.amount, note: note(entry.note, old.note))]
+            }
+            after = [
+                ("account", .string(entry.account)), ("date", entry.date.map(JSON.string) ?? .null),
+                ("payee", payee.map(JSON.string) ?? .null), ("postings", .array(postings.map(Self.json))),
+                ("status", status(entry.cleared)),
+            ]
+        } else if let x = transfer(record) {
+            guard case .account(let other) = entry.payee, other != entry.account else { return nil }
+            before = [
+                ("date", x.date.map(JSON.string) ?? .null), ("from", .string(x.from)), ("to", .string(x.to)), ("amount", .int(x.amount)),
+                ("note", .string(x.note)), ("envelope", x.envelope.map(JSON.string) ?? .null),
+                ("fromStatus", status(x.fromCleared)), ("toStatus", status(x.toCleared)),
+            ]
+            let out = entry.amount < 0 || (entry.amount == 0 && entry.account == x.from)
+            let crosses = accountById[entry.account]?.type != accountById[other]?.type
+            let otherCleared = other == x.from ? x.fromCleared : other == x.to && x.toCleared
+            after = [
+                ("date", entry.date.map(JSON.string) ?? .null), ("from", .string(out ? entry.account : other)),
+                ("to", .string(out ? other : entry.account)), ("amount", .int(abs(entry.amount))),
+                ("note", .string(note(entry.note, x.note))), ("envelope", (crosses ? entry.envelope : x.envelope).map(JSON.string) ?? .null),
+                ("fromStatus", status(out ? entry.cleared : otherCleared)), ("toStatus", status(out ? otherCleared : entry.cleared)),
+            ]
+        } else {
+            return nil
+        }
+        let old = Dictionary(uniqueKeysWithValues: before)
+        var writes = extra
+        var undo: [Write] = []
+        for (field, value) in after where old[field]!.text != value.text {
+            let key = CellKey(space: space, record: record, field: field)
+            writes.append(Write(key: key, value: value))
+            undo.append(Write(key: key, value: old[field]!))
+        }
+        return undo.isEmpty ? ([], []) : (writes, undo)
+    }
+
+    /// The cells that delete a record, and those that restore it, as `Ledger.remove` and `restore` write them.
+    func writes(deleting record: String) -> (writes: [Write], undo: [Write]) {
+        let key = CellKey(space: space, record: record, field: "deleted")
+        return ([Write(key: key, value: .bool(true))], [Write(key: key, value: .bool(false))])
     }
 
     /// The cells of a move of `amount` from one envelope to another for a month, as `Ledger.moveAssigned` writes them; a
@@ -168,6 +244,25 @@ extension LedgerModel {
         return (id, fields.compactMap { f, v in v.map { Write(key: CellKey(space: space, record: id, field: f), value: $0) } })
     }
 
+    /// The payee an entry gets: a new one is added, unless one has its name, as `addPayee` on the web does.
+    private func payee(_ payee: NewEntry.Payee, now: Int, newId: (String) -> String) -> (id: String?, writes: [Write]) {
+        switch payee {
+        case .existing(let id): return (id, [])
+        case .new(let name):
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let same = payees.first(where: { Self.sameName($0.value, name) }) { return (same.key, []) }
+            let id = newId("p")
+            let fields: [(String, JSON)] = (name.isEmpty ? [] : [("name", .string(name))]) + [("created", .int(now))]
+            return (id, fields.map { Write(key: CellKey(space: space, record: id, field: $0.0), value: $0.1) })
+        case .none, .account: return (nil, [])
+        }
+    }
+
+    /// A posting as a `postings` cell holds it.
+    private static func json(_ p: Posting) -> JSON {
+        .object([("envelope", p.envelope.map(JSON.string) ?? .null), ("amount", .int(p.amount)), ("note", .string(p.note))])
+    }
+
     /// As `sameName` in apps/web/src/lib/rank.ts.
     static func sameName(_ a: String, _ b: String) -> Bool {
         a.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == b.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -177,6 +272,13 @@ extension LedgerModel {
 // MARK: Writing
 
 extension Peanuts {
+    /// What a change wrote, to undo.
+    public struct Change: Sendable {
+        /// The record added, moved, changed or deleted.
+        public let record: String
+        let undo: [Write]
+    }
+
     /// Whether this device can change a ledger: enrolled, with write access, and knowing the ledger's schema.
     public func canWrite(_ space: String) -> Bool {
         guard setup == .ready, spaces.contains(where: { $0.id == space && $0.access == "write" }),
@@ -184,28 +286,52 @@ extension Peanuts {
         return model.schema <= LedgerModel.schema
     }
 
-    /// Adds a transaction or transfer; returns its record, for `remove`.
+    /// Adds a transaction or transfer. Undoing deletes it, and keeps a payee it added.
     @discardableResult
-    public func add(_ entry: LedgerModel.NewEntry, in space: String) throws -> String {
-        guard let model = model(space) else { throw StorageError(description: "no ledger \(space)") }
+    public func add(_ entry: LedgerModel.NewEntry, in space: String) throws -> Change {
+        let model = try ledger(space)
         let (record, writes) = model.writes(entry, now: Int(client.now()))
         try write(writes)
-        return record
+        return Change(record: record, undo: model.writes(deleting: record).writes)
     }
 
-    /// Moves money between envelopes for a month; returns the move's record, for `remove`.
+    /// Moves money between envelopes for a month; nil when that moves nothing.
     @discardableResult
-    public func move(_ amount: Int, from: String, to: String, month: Int, note: String = "", in space: String) throws -> String? {
-        guard let model = model(space) else { throw StorageError(description: "no ledger \(space)") }
+    public func move(_ amount: Int, from: String, to: String, month: Int, note: String = "", in space: String) throws -> Change? {
+        let model = try ledger(space)
         guard let (record, writes) = model.writes(move: amount, from: from, to: to, month: month, note: note,
                                                   by: fingerprint, now: Int(client.now())) else { return nil }
         try write(writes)
-        return record
+        return Change(record: record, undo: model.writes(deleting: record).writes)
     }
 
-    /// Deletes a record, such as to undo `add` or `move`.
-    public func remove(_ record: String, in space: String) throws {
-        try write([Write(key: CellKey(space: space, record: record, field: "deleted"), value: .bool(true))])
+    /// Changes a transaction or transfer; nil when nothing changes. Undoing puts back the fields it changed.
+    @discardableResult
+    public func edit(_ record: String, to entry: LedgerModel.NewEntry, in space: String) throws -> Change? {
+        let model = try ledger(space)
+        guard let (writes, undo) = model.writes(editing: record, to: entry, now: Int(client.now())) else {
+            throw StorageError(description: "\(record) can’t be changed like that")
+        }
+        guard !writes.isEmpty else { return nil }
+        try write(writes)
+        return Change(record: record, undo: undo)
+    }
+
+    /// Deletes a record. Undoing restores it.
+    @discardableResult
+    public func delete(_ record: String, in space: String) throws -> Change {
+        let (writes, undo) = try ledger(space).writes(deleting: record)
+        try write(writes)
+        return Change(record: record, undo: undo)
+    }
+
+    public func undo(_ change: Change) throws {
+        try write(change.undo)
+    }
+
+    private func ledger(_ space: String) throws -> LedgerModel {
+        guard let model = model(space) else { throw StorageError(description: "no ledger \(space)") }
+        return model
     }
 
     private func write(_ writes: [Write]) throws {

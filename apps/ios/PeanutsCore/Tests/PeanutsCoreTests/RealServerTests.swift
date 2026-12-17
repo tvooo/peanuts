@@ -30,7 +30,8 @@ private let expected: [String?] = {
     return items.map(\.string)
 }()
 
-/// Adds a transaction with a new payee and moves money in "Home"; ios.e2e.ts checks what the web reads of them.
+/// Adds a transaction with a new payee and edits it, and moves money, deletes the move and undoes that, in "Home";
+/// ios.e2e.ts checks what the web reads of them.
 @MainActor
 private func addsAndMoves(_ p: Peanuts) async throws {
     let space = try #require(input?["home"]?["id"]?.string)
@@ -40,10 +41,15 @@ private func addsAndMoves(_ p: Peanuts) async throws {
     let envelope = try #require(model.sections.first { !$0.envelopes.isEmpty }?.envelopes.first).id
     let entry = LedgerModel.NewEntry(account: account, date: model.today, payee: .new("Bäckerei"), envelope: envelope,
                                      amount: -1234, note: "e2e")
-    let added = try p.add(entry, in: space)
-    let moved = try #require(try p.move(500, from: LedgerModel.inflow, to: envelope, month: model.month, note: "e2e", in: space))
+    let added = try p.add(entry, in: space).record
+    var edited = try #require(p.model(space)?.entry(added))
+    edited.amount = -2345
+    #expect(try p.edit(added, to: edited, in: space) != nil)
+    #expect(try p.edit(added, to: edited, in: space) == nil)
+    let moved = try #require(try p.move(500, from: LedgerModel.inflow, to: envelope, month: model.month, note: "e2e", in: space)).record
+    try p.undo(try p.delete(moved, in: space))
     let after = try #require(p.model(space))
-    #expect(after.register(account).contains { $0.id == added && $0.amount == -1234 && $0.payee == "Bäckerei" })
+    #expect(after.register(account).contains { $0.id == added && $0.amount == -2345 && $0.payee == "Bäckerei" })
     #expect(after.moves(envelope: envelope, month: model.month).contains { $0.id == moved && $0.amount == 500 })
     #expect(p.pending > 0)
     await p.sync()

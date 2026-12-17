@@ -3,10 +3,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Cell, enrollLink, requestCode } from "@peanuts/sync";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { INFLOW_ID } from "@/models/Budget";
 import { addEnrollment, pendingRecovery } from "@/models/identity";
 import { Ledger } from "@/models/Ledger";
 import { ledgerFileRecords } from "@/models/ledgerFile";
-import { INFLOW_ID } from "@/models/Budget";
 import { approve, verifyPerson } from "@/models/members";
 import { createLedger } from "@/models/session";
 import { Server, TestDevice } from "./server";
@@ -114,7 +114,7 @@ test("the iOS core pairs, enrolls, syncs and decrypts", async () => {
   expect(run.status, out).toBe(0);
   expect(out).toMatch(/RealServer passed/);
 
-  // The phone used the enrollment, and added a transaction and a move to "Home" as the web would
+  // The phone used the enrollment, and added, edited, moved, deleted and restored in "Home" as the web would
   await synced(tim);
   const after = await cells(tim);
   const changed = [...after]
@@ -127,7 +127,7 @@ test("the iOS core pairs, enrolls, syncs and decrypts", async () => {
   const envelope = added?.postings[0]?.budget;
   expect(added && [added.payee?.name, added.amount, added.status, added.isSplit]).toEqual([
     "Bäckerei",
-    -1234,
+    -2345,
     "open",
     false,
   ]);

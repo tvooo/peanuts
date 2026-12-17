@@ -47,7 +47,7 @@ public struct SyncResult: Sendable, Equatable {
 struct WrongPerson: Error {}
 
 /// What an action writes to a cell; the clock is added.
-struct Write {
+struct Write: Sendable {
     var key: CellKey
     var value: JSON
 }

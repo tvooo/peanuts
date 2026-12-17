@@ -15,12 +15,13 @@ private extension JSON {
     var pairs: [(String, JSON)] { if case .object(let p) = self { p } else { [] } }
 }
 
-private func load(_ name: String) throws -> (JSON, LedgerModel) {
+/// A golden ledger, with records added.
+private func load(_ name: String, adding extra: [(String, JSON)] = []) throws -> (JSON, LedgerModel) {
     let g = try #require(JSON.parse(try String(contentsOf: goldenDir.appending(path: "\(name).json"), encoding: .utf8)))
     let untouched = Set(g["untouched"]!.items.compactMap(\.string))
     let replica = Replica()
     replica.batch {
-        for (record, fields) in g["records"]!.pairs {
+        for (record, fields) in g["records"]!.pairs + extra {
             let hlc = untouched.contains(record) ? HLC.min : "1765000000000-0000-0123456789abcdef"
             for (field, value) in fields.pairs {
                 replica.put(Cell(space: space, record: record, field: field, value: value.text, hlc: hlc), value)
@@ -88,6 +89,15 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
         [d[0].string!, d[1].string!, d[2].items.isEmpty ? "-" : "\(d[2][0].string!) \(d[2][1].string!) \(d[2][2].int)"]
     })
     check("savings", m.savingsGoals.map(\.id), g["savings"]!.items.map { $0.string! })
+    // An entry saved as it was read changes nothing, from either side of a transfer
+    for t in m.transactions {
+        check("edit \(t.id) unchanged", m.writes(editing: t.id, to: m.entry(t.id)!, now: 0)?.writes.count, 0)
+    }
+    for x in m.transfers {
+        for side in [x.from, x.to] {
+            check("edit \(x.id) from \(side) unchanged", m.writes(editing: x.id, to: m.entry(x.id, account: side)!, now: 0)?.writes.count, 0)
+        }
+    }
     check("payees", m.allPayees.map { "\($0.id) \($0.name) \(m.lastEnvelope(payee: $0.id) ?? "-")" }.sorted(),
           g["payees"]!.items.map { "\($0[0].string!) \($0[1].string!) \($0[2].string ?? "-")" })
     for (month, list) in g["moves"]!.pairs {
@@ -141,16 +151,21 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
     @Test func made() throws {
         let (_, model) = try load("starter")
         let cases = try #require(JSON.parse(try String(contentsOf: goldenDir.appending(path: "made.json"), encoding: .utf8)))
-        #expect(cases["cases"]!.items.count == 9)
+        #expect(cases["cases"]!.items.count == 14)
+        let cells = { (writes: [Write]) in writes.map { "\($0.key.record) \($0.key.field) \($0.value.text)" }.sorted() }
+        let golden = { (cells: JSON?) in (cells?.items ?? []).map { "\($0[0].string!) \($0[1].string!) \($0[2].text)" }.sorted() }
         for c in cases["cases"]!.items {
             let ids = Dictionary(uniqueKeysWithValues: c["ids"]!.pairs.map { ($0.0, $0.1.string!) })
             let newId = { (prefix: String) in ids[prefix]! }
             let now = c["now"]!.int
             let made: [Write]?
+            var undo: [Write]?
             if c["kind"]!.string == "move" {
                 made = model.writes(move: c["amount"]!.int, from: c["from"]!.string!, to: c["to"]!.string!,
                                     month: PlainDate.month(c["month"])!, note: c["note"]!.string!, by: c["by"]!.string,
                                     now: now, newId: newId)?.writes
+            } else if c["kind"]!.string == "delete" {
+                (made, undo) = model.writes(deleting: c["record"]!.string!)
             } else {
                 let p = c["payee"]!
                 let payee: LedgerModel.NewEntry.Payee =
@@ -161,12 +176,39 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
                 let entry = LedgerModel.NewEntry(account: c["account"]!.string!, date: c["date"]!.string!, payee: payee,
                                                  envelope: c["envelope"]!.string, amount: c["amount"]!.int,
                                                  note: c["note"]!.string!, cleared: c["cleared"]!.bool!)
-                made = model.writes(entry, now: now, newId: newId).writes
+                if c["kind"]!.string == "edit" {
+                    let edited = model.writes(editing: c["record"]!.string!, to: entry, now: now, newId: newId)
+                    (made, undo) = (edited?.writes, edited?.undo)
+                } else {
+                    made = model.writes(entry, now: now, newId: newId).writes
+                }
             }
-            let got = (made ?? []).map { "\($0.key.record) \($0.key.field) \($0.value.text)" }.sorted()
-            let want = c["writes"]!.items.map { "\($0[0].string!) \($0[1].string!) \($0[2].text)" }.sorted()
-            #expect(got == want, "\(c["name"]!.string!)")
+            #expect(cells(made ?? []) == golden(c["writes"]), "\(c["name"]!.string!)")
+            #expect(cells(undo ?? []) == golden(c["undo"]), "\(c["name"]!.string!) undo")
             #expect((made ?? []).allSatisfy { $0.key.space == model.space })
+        }
+    }
+
+    /// An envelope that doesn't count is kept when the sheet, not showing it, gives none.
+    @Test func keepsEnvelopesThatDontCount() throws {
+        let (g, starter) = try load("starter")
+        let pension = try #require(starter.accounts.first { $0.type == .tracking }).id
+        let giro = try #require(starter.accounts.first { $0.type == .budget && !$0.archived }).id
+        let wallet = try #require(starter.accounts.first { $0.type == .budget && $0.id != giro }).id
+        let envelope = try #require(starter.sections.first?.envelopes.first).id
+        let t = "t_" + String(repeating: "a", count: 32)
+        let x = "x_" + String(repeating: "b", count: 32)
+        let posting = JSON.object([("envelope", .string(envelope)), ("amount", .int(-100)), ("note", .string(""))])
+        let (_, model) = try load("starter", adding: [
+            (t, .object([("account", .string(pension)), ("date", g["today"]!), ("postings", .array([posting])), ("created", .int(1))])),
+            (x, .object([("date", g["today"]!), ("from", .string(giro)), ("to", .string(wallet)), ("amount", .int(100)),
+                         ("envelope", .string(envelope)), ("created", .int(1))])),
+        ])
+        for record in [t, x] {
+            var entry = try #require(model.entry(record))
+            #expect(entry.envelope == envelope)
+            entry.envelope = nil
+            #expect(model.writes(editing: record, to: entry, now: 0)?.writes.count == 0, "\(record)")
         }
     }
 

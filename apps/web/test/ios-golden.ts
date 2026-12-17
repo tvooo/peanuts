@@ -383,7 +383,11 @@ async function made() {
   const giro = ledger.getAccountByID(old("a", "acc2"))!;
   const pension = ledger.getAccountByID(old("a", "acc4"))!;
   const payee = ledger.payees.find((p) => ledger.getLastBudgetForPayee(p.id))!;
-  const cases: unknown[] = [];
+  // The sample's own, before the cases add any
+  const samplePayees = [...ledger.payees];
+  const sampleTransactions = [...ledger.transactions];
+  const sampleTransfers = [...ledger.transfers];
+  const cases: Record<string, unknown>[] = [];
   /** `ids`: the IDs the iOS core is to use, by prefix; by default those of the records written */
   const record = async (
     input: Record<string, unknown>,
@@ -519,6 +523,142 @@ async function made() {
   };
   await move("assign", inflow, envelope, 5000, "");
   await move("back", inflow, envelope, -700, "Too much");
+
+  /** Edits an entry as the web's table does, with the values the iOS core is given; `undo`: the fields' values before */
+  const edit = async <E extends Transaction | Transfer>(
+    name: string,
+    original: E,
+    entry: {
+      account: Account;
+      date: string;
+      payee: unknown;
+      envelope?: Budget | null;
+      amount: number;
+      note?: string;
+      cleared: boolean;
+    },
+    change: (draft: E) => void
+  ) => {
+    const before = original.toFields();
+    const input = {
+      kind: "edit",
+      name,
+      record: original.id,
+      ...entry,
+      account: entry.account.id,
+      envelope: entry.envelope?.id ?? null,
+      note: entry.note ?? "",
+    };
+    await record(
+      input,
+      () =>
+        ledger.act(() => {
+          const draft = original.clone() as E;
+          change(draft);
+          addNewEntries(ledger, draft);
+          ledger.save(original, draft);
+        }),
+      { p: derivedId("p", `made|${name}`) }
+    );
+    const made = cases[cases.length - 1]!;
+    made.undo = (made.writes as string[][])
+      .filter((w) => w[0] === original.id)
+      .map((w) => [w[0], w[1], before[w[1]!]]);
+  };
+  const day = (date: string) => new Date(`${date}T00:00`);
+  const plainOne = sampleTransactions.find(
+    (t) =>
+      !t.isSplit && t.account === giro && t.payee && t.postings[0]?.budget && t.status === "open"
+  )!;
+  const otherEnvelope = ledger.activeBudgets.find((b) => b !== plainOne.postings[0]!.budget)!;
+  await edit(
+    "edit",
+    plainOne,
+    {
+      account: giro,
+      date: "2026-12-08",
+      payee: { new: "Wochenmarkt" },
+      envelope: otherEnvelope,
+      amount: -999,
+      note: "Edited",
+      cleared: true,
+    },
+    (d) => {
+      d.date = day("2026-12-08");
+      d.payee = named("Wochenmarkt", derivedId("p", "made|edit"));
+      d.postings[0]!.amount = -999;
+      d.postings[0]!.note = "Edited";
+      d.postings[0]!.budget = otherEnvelope;
+      d.status = "cleared";
+    }
+  );
+  const split = sampleTransactions.find((t) => t.isSplit)!;
+  const otherPayee = samplePayees.find((p) => p !== split.payee)!;
+  await edit(
+    "edit split",
+    split,
+    {
+      account: split.account!,
+      date: "2026-12-04",
+      payee: { existing: otherPayee.id },
+      amount: split.amount,
+      cleared: true,
+    },
+    (d) => {
+      d.date = day("2026-12-04");
+      d.payee = otherPayee;
+      d.status = "cleared";
+    }
+  );
+  const contribution = sampleTransfers.find((x) => x.toAccount === pension)!;
+  await edit(
+    "edit transfer",
+    contribution,
+    {
+      account: giro,
+      date: "2026-12-04",
+      payee: { account: pension.id },
+      envelope: otherEnvelope,
+      amount: -12000,
+      note: "More",
+      cleared: true,
+    },
+    (d) => {
+      d.date = day("2026-12-04");
+      d.amount = 12000;
+      d.note = "More";
+      d.budget = otherEnvelope;
+      d.fromStatus = "cleared";
+    }
+  );
+  const emptied = sampleTransfers.find(
+    (x) => x.toAccount === giro && x.fromAccount?.type === "budget"
+  )!;
+  const wallet = emptied.fromAccount!;
+  await edit(
+    "edit transfer back",
+    emptied,
+    {
+      account: giro,
+      date: plain(emptied.date)!,
+      payee: { account: wallet.id },
+      amount: -2500,
+      note: emptied.note,
+      cleared: emptied.toStatus === "cleared",
+    },
+    (d) => {
+      d.fromAccount = giro;
+      d.toAccount = wallet;
+      d.amount = 2500;
+    }
+  );
+
+  const gone = sampleTransactions.find((t) => t !== plainOne && t !== split)!;
+  await record({ kind: "delete", name: "delete", record: gone.id }, () => ledger.remove(gone), {});
+  written = [];
+  ledger.restore(gone);
+  await ledger.settled();
+  cases[cases.length - 1]!.undo = written.map((w) => [w.record, w.field, w.value]);
   return cases;
 }
 

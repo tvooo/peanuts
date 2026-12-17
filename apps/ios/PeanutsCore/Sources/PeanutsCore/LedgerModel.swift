@@ -184,6 +184,7 @@ public final class LedgerModel {
     private var entriesByMonth: [Int: Entries]?
     private var uncategorizedCache: [String: Int]?
     private var movesByMonth: [Int: [Move]]?
+    private var entriesById: (transactions: [String: Transaction], transfers: [String: Transfer])?
 
     private struct Entries {
         var transactions: [Transaction] = []
@@ -357,6 +358,19 @@ public final class LedgerModel {
     public func account(_ id: String) -> Account? { accountById[id] }
 
     public func envelope(_ id: String) -> Envelope? { envelopeById[id] }
+
+    /// A transaction shown, by ID.
+    public func transaction(_ id: String) -> Transaction? { entryIndex.transactions[id] }
+
+    /// A transfer shown, by ID.
+    public func transfer(_ id: String) -> Transfer? { entryIndex.transfers[id] }
+
+    private var entryIndex: (transactions: [String: Transaction], transfers: [String: Transfer]) {
+        if let entriesById { return entriesById }
+        let index = (Dictionary(transactions.map { ($0.id, $0) }) { a, _ in a }, Dictionary(transfers.map { ($0.id, $0) }) { a, _ in a })
+        entriesById = index
+        return index
+    }
 
     /// The budget's envelope groups, as the web's budget table shows them: every group, then "No group" if it has
     /// envelopes. Archived envelopes and To Be Budgeted are left out.
