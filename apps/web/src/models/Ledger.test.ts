@@ -427,11 +427,27 @@ describe("moveBudget", () => {
     expect(names(fixed)).toEqual([]);
   });
 
-  it("leaves envelopes of a deleted group ungrouped", async () => {
+  it("leaves envelopes of a deleted group ungrouped, until it is restored", async () => {
     const { ledger, fixed, rent, names } = await setup();
     ledger.removeBudgetCategory(fixed);
     expect(rent.budgetCategory).toBeNull();
     expect(names(null)).toEqual(["Rent", "Power"]);
+    ledger.restoreBudgetCategory(fixed);
+    expect(names(fixed)).toEqual(["Rent", "Power"]);
+  });
+
+  it("reorders groups", async () => {
+    const { ledger, group, fixed, fun } = await setup();
+    const savings = group("Savings");
+    const order = () => ledger.budgetCategories.map((c) => c.name);
+    ledger.moveBudgetCategory(savings, { before: fixed });
+    expect(order()).toEqual(["Savings", "Fixed", "Fun"]);
+    ledger.moveBudgetCategory(savings, { after: fun });
+    expect(order()).toEqual(["Fixed", "Fun", "Savings"]);
+    const version = ledger._version;
+    ledger.moveBudgetCategory(fun, { before: savings });
+    ledger.moveBudgetCategory(fun, { after: fixed });
+    expect(ledger._version).toBe(version);
   });
 });
 

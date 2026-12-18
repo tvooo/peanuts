@@ -728,9 +728,39 @@ export class Ledger {
     });
   }
 
-  /** Deletes a group; its envelopes become ungrouped */
+  /** Moves a group next to another one */
+  moveBudgetCategory(
+    category: BudgetCategory,
+    place: { before: BudgetCategory } | { after: BudgetCategory }
+  ) {
+    const next = "before" in place ? place.before : place.after;
+    if (next === category) return;
+    const siblings = this.budgetCategories.filter((c) => c !== category);
+    const index = siblings.indexOf(next) + ("after" in place ? 1 : 0);
+    // Dropped where it was: nothing to write
+    if (this.budgetCategories.indexOf(category) === index) return;
+    const { key, siblings: moved } = orderAt(
+      siblings.map((item) => ({ item, key: item.order })),
+      index
+    );
+    this.act(() => {
+      for (const s of moved)
+        this.change(s.item, (c) => {
+          c.order = s.key;
+        });
+      this.change(category, (c) => {
+        c.order = key;
+      });
+    });
+  }
+
+  /** Deletes a group; its envelopes show ungrouped until it is restored */
   removeBudgetCategory(category: BudgetCategory) {
     this.remove(category);
+  }
+
+  restoreBudgetCategory(category: BudgetCategory) {
+    this.restore(category);
   }
 
   /**
