@@ -25,6 +25,7 @@ public final class LedgerModel {
         /// A live group, else nil.
         public let group: String?
         public let archived: Bool
+        public let favorite: Bool
         public let note: String
         let order: String?
     }
@@ -180,6 +181,7 @@ public final class LedgerModel {
     private let effects: [(month: Int, envelope: String, amount: Int)]
     private var monthCache: [Int: [String: Figures]] = [:]
     private var balanceCache: [String: (balance: Int, cleared: Int)]?
+    private var registerCache: [String: [Row]] = [:]
     /// Transactions and transfers up to today, by month index.
     private var entriesByMonth: [Int: Entries]?
     private var uncategorizedCache: [String: Int]?
@@ -231,7 +233,8 @@ public final class LedgerModel {
         let groupIds = Set(groups.map(\.id))
         let envelopes = (live["b"] ?? []).map { r in
             Envelope(id: r.id, name: text(r.fields, "name"), group: link(r.fields, "group", "g").flatMap { groupIds.contains($0) ? $0 : nil },
-                     archived: flag(r.fields, "archived"), note: text(r.fields, "note"), order: order(r.fields))
+                     archived: flag(r.fields, "archived"), favorite: flag(r.fields, "favorite"), note: text(r.fields, "note"),
+                     order: order(r.fields))
         }.sorted { Self.byOrder(($0.order, $0.id), ($1.order, $1.id)) }
         let envelopeById = Dictionary(uniqueKeysWithValues: envelopes.map { ($0.id, $0) })
         let liveEnvelope = { (id: String?) in id.flatMap { envelopeById[$0] != nil ? $0 : nil } }
@@ -437,6 +440,11 @@ public final class LedgerModel {
         return GoalProgress(current: current, target: goal.target, fraction: fraction, isComplete: current >= goal.target)
     }
 
+    /// Starred envelopes that aren't archived, in envelope order.
+    public var favorites: [Envelope] {
+        envelopes.filter { $0.favorite && !$0.archived && $0.id != Self.inflow }
+    }
+
     /// The goals to save up of envelopes that aren't archived, in envelope order.
     public var savingsGoals: [Goal] {
         envelopes.compactMap { e in
@@ -514,6 +522,7 @@ public final class LedgerModel {
 
     /// An account's register, newest first: undated entries first, then by date, then the later made, then by ID.
     public func register(_ account: String) -> [Row] {
+        if let cached = registerCache[account] { return cached }
         guard let a = accountById[account] else { return [] }
         var rows: [Row] = []
         for t in transactions where t.account == account {
@@ -542,7 +551,9 @@ public final class LedgerModel {
                             amount: inbound ? t.amount : -t.amount, cleared: inbound ? t.toCleared : t.fromCleared,
                             isFuture: isFuture(t.date), incomplete: false, uncategorized: false, created: t.created))
         }
-        return rows.sorted(by: Self.newestFirst)
+        rows.sort(by: Self.newestFirst)
+        registerCache[account] = rows
+        return rows
     }
 
     /// What makes up an envelope's activity in a month, newest first: in a transaction, its postings to the envelope; a

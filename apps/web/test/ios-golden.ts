@@ -54,7 +54,7 @@ async function edge() {
   await set(id("b", "env9"), { deleted: true });
   await set(id("g", "grp8"), { deleted: true });
   await set(id("a", "acc3"), { deleted: true });
-  await set(id("b", "env7"), { archived: true });
+  await set(id("b", "env7"), { archived: true, favorite: true });
 
   // Transfers across account types, with and without an envelope
   await set(derivedId("x", "edge|out"), {
@@ -139,7 +139,7 @@ async function edge() {
 
   // A note, and goals: two on one envelope (the newer counts), an archived one, one on an archived envelope and one
   // on an envelope that isn't live
-  await set(id("b", "env6"), { note: "Groceries and household" });
+  await set(id("b", "env6"), { note: "Groceries and household", favorite: true });
   const goal = (name: string, fields: Record<string, unknown>) =>
     set(derivedId("o", `edge|${name}`), { type: "available", created, ...fields });
   await goal("older", { envelope: id("b", "env6"), target: 10000 });
@@ -349,6 +349,7 @@ function golden({ ledger, session, space }: Imported) {
       b.goal && [b.goal.id, b.goal.type, b.goal.targetAmount],
     ]),
     savings: ledger.savingsGoals.map((g) => g.id),
+    favorites: ledger.favoritedBudgets.map((b) => b.id),
     payees: ledger.payees
       .map((p) => [p.id, p.name, ledger.getLastBudgetForPayee(p.id)?.id ?? null])
       .sort((a, b) => compareBytes(a[0] as string, b[0] as string)),

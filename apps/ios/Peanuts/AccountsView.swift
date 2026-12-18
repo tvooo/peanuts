@@ -65,8 +65,8 @@ struct AccountsView: View {
     }
 }
 
-/// An account's transactions and transfers, newest first: what's upcoming, folded away, then by day. Or only its
-/// uncategorized transactions, by day.
+/// An account's transactions and transfers, newest first: what's upcoming, folded away, then by day, the older loading as
+/// they come into view. Or only its uncategorized transactions, by day. Searching shows every match by day.
 struct RegisterView: View {
     @Environment(Peanuts.self) private var peanuts
     let space: String
@@ -74,50 +74,60 @@ struct RegisterView: View {
     var uncategorized = false
     @AppStorage("showUpcoming") private var showUpcoming = false
     @Environment(\.entering) private var entering
+    @State private var query = ""
+    /// How many rows show; it grows as the end of the list comes into view.
+    @State private var limit = Self.page
+
+    private static let page = 100
 
     var body: some View {
         let model = peanuts.model(space)
         let a = model?.account(account)
+        let rows = a.map { model!.register($0.id) } ?? []
+        let search = query.trimmingCharacters(in: .whitespaces)
+        let listed = !search.isEmpty ? rows.filter { Self.matches($0, search) && (!uncategorized || $0.uncategorized) }
+            : uncategorized ? rows.filter(\.uncategorized) : rows.filter { !$0.isFuture }
+        let upcoming = uncategorized || !search.isEmpty ? [] : rows.filter(\.isFuture)
+        let shown = Self.prefix(listed, limit)
         List {
-            if let model, let a {
-                let balance = model.balance(a.id)
-                let rows = uncategorized ? model.register(a.id).filter(\.uncategorized) : model.register(a.id)
-                let upcoming = uncategorized ? [] : rows.filter(\.isFuture)
+            if let model, let a, search.isEmpty {
                 if !uncategorized {
-                    Section {
-                        HStack(spacing: 24) {
-                            figure("Balance", balance.balance)
-                            figure("Cleared", balance.cleared)
-                        }
-                        .listRowInsets(.horizontal, ListInset.horizontal)
-                        .listRowSeparator(.hidden)
-                    }
-                } else if rows.isEmpty {
+                    figures(model.balance(a.id))
+                } else if listed.isEmpty {
                     Text("Everything is categorized.")
                         .font(.pnBody)
                         .foregroundStyle(Color.pnInkMuted)
                         .listRowInsets(.horizontal, ListInset.horizontal)
                 }
-                if !upcoming.isEmpty {
-                    Section {
-                        if showUpcoming {
-                            ForEach(upcoming) {
-                                EditableEntry(space: space, row: $0, detail: $0.envelope, dated: true, account: account)
-                            }
-                        }
-                    } header: {
-                        CollapsibleHeader("Upcoming", collapsed: !showUpcoming) { showUpcoming.toggle() } trailing: {
-                            Text("\(upcoming.count)").font(.pnMeta).foregroundStyle(Color.pnInkMuted)
+            }
+            if !upcoming.isEmpty {
+                Section {
+                    if showUpcoming {
+                        ForEach(upcoming) {
+                            EditableEntry(space: space, row: $0, detail: $0.envelope, dated: true, account: account)
                         }
                     }
+                } header: {
+                    CollapsibleHeader("Upcoming", collapsed: !showUpcoming) { showUpcoming.toggle() } trailing: {
+                        Text("\(upcoming.count)").font(.pnMeta).foregroundStyle(Color.pnInkMuted)
+                    }
                 }
-                ForEach(days(uncategorized ? rows : rows.filter { !$0.isFuture })) { day in
+            }
+            if let model {
+                ForEach(days(shown)) { day in
                     Section {
                         ForEach(day.rows) { EditableEntry(space: space, row: $0, detail: $0.envelope, account: account) }
                     } header: {
                         SectionBand { Label12(dayLabel(day.date, today: model.today)) }
                     }
                 }
+            }
+            if shown.count < listed.count {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.pnSurface)
+                    .onAppear { limit += Self.page }
             }
         }
         .listStyle(.plain)
@@ -128,8 +138,12 @@ struct RegisterView: View {
             if a == nil {
                 ContentUnavailableView("No Such Account", systemImage: "questionmark.folder",
                                        description: Text("It was deleted on another device."))
+            } else if !search.isEmpty && listed.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
         }
+        .searchable(text: $query, placement: .navigationBarDrawer, prompt: "Payee, envelope, note or amount")
+        .onChange(of: query) { limit = Self.page }
         .navigationTitle(uncategorized ? "Uncategorized" : a?.name ?? "Account")
         .navigationSubtitle(uncategorized ? a?.name ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
@@ -143,6 +157,35 @@ struct RegisterView: View {
         .refreshable { await peanuts.sync() }
     }
 
+    private func figures(_ balance: (balance: Int, cleared: Int)) -> some View {
+        Section {
+            HStack(spacing: 24) {
+                figure("Balance", balance.balance)
+                figure("Cleared", balance.cleared)
+            }
+            .listRowInsets(.horizontal, ListInset.horizontal)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    /// The first `count` rows, and the rest of the last one's day.
+    private static func prefix(_ rows: [LedgerModel.Row], _ count: Int) -> ArraySlice<LedgerModel.Row> {
+        guard rows.count > count else { return rows[...] }
+        var end = count
+        while end < rows.count && rows[end].date == rows[count - 1].date { end += 1 }
+        return rows[..<end]
+    }
+
+    /// Whether the payee, envelope or note holds `query`, or the amount starts with it: `12,5` or `12.5`, without the
+    /// thousands' dots.
+    private static func matches(_ row: LedgerModel.Row, _ query: String) -> Bool {
+        if [row.payee, row.envelope, row.note].contains(where: { $0.localizedStandardContains(query) }) { return true }
+        let typed = query.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ".", with: ",")
+        guard !typed.isEmpty, typed.allSatisfy({ $0.isNumber || $0 == "," }) else { return false }
+        let amount = formatCurrency(abs(row.amount)).prefix { $0 != " " }.replacingOccurrences(of: ".", with: "")
+        return amount.hasPrefix(typed)
+    }
+
     private struct Day: Identifiable {
         let date: String?
         var rows: [LedgerModel.Row]
@@ -150,7 +193,7 @@ struct RegisterView: View {
     }
 
     /// Rows in a row on the same date, together.
-    private func days(_ rows: [LedgerModel.Row]) -> [Day] {
+    private func days(_ rows: ArraySlice<LedgerModel.Row>) -> [Day] {
         var out: [Day] = []
         for r in rows {
             if let last = out.last, last.date == r.date {

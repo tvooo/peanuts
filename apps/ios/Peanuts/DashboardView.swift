@@ -2,7 +2,7 @@ import PeanutsCore
 import SwiftUI
 
 /// Where the ledger stands, as on the web's dashboard: net worth and the accounts' totals, what needs attention this month,
-/// and the savings goals.
+/// what the starred envelopes have left, and the savings goals.
 struct DashboardView: View {
     let space: String
     let model: LedgerModel
@@ -106,6 +106,14 @@ struct DashboardView: View {
             } header: {
                 Label12("Needs attention")
             }
+            let favorites = model.favorites
+            if !favorites.isEmpty {
+                Section {
+                    ForEach(favorites) { favorite($0, month, figures[$0.id]?.available ?? 0) }
+                } header: {
+                    Label12("Favorites")
+                }
+            }
             let goals = model.savingsGoals
             if !goals.isEmpty {
                 Section {
@@ -123,6 +131,27 @@ struct DashboardView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.pnGround)
+    }
+
+    private func favorite(_ envelope: LedgerModel.Envelope, _ month: Int, _ available: Int) -> some View {
+        NavigationLink {
+            EnvelopeView(space: space, envelope: envelope.id, month: month)
+        } label: {
+            HStack {
+                Text(envelope.name).font(.pnBody).foregroundStyle(Color.pnInk).lineLimit(1)
+                Spacer()
+                AvailableChip(cents: available)
+            }
+        }
+        .swipeActions {
+            if let entering {
+                Button(available < 0 ? "Cover" : "Move", systemImage: "arrow.left.arrow.right") {
+                    entering.move(available < 0 ? .cover(envelope.id, month: month, in: model)
+                                  : MovePrefill(month: month, from: LedgerModel.inflow, to: envelope.id))
+                }
+                .tint(Color.pnSelection)
+            }
+        }
     }
 
     private func total(_ accounts: [LedgerModel.Account]) -> Int {

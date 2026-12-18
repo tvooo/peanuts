@@ -75,6 +75,10 @@
 "savings": [
 "o_166f79aa97d6f0ecfffc3a2a73581820"
 ],
+"favorites": [
+"b_914334641e9117512d470adccd808a67",
+"b_c3a1996527a23a2a6fd9a299335781b6"
+],
 "payees": [
 ["p_030f93ca87160b982f9f13837029027e","Spotify Family","b_e3f8f0db060ace71c49c727acff44978"],
 ["p_03d73c1e916b91120eb779aa52138378","Sparkasse",null],

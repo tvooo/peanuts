@@ -89,6 +89,7 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
         [d[0].string!, d[1].string!, d[2].items.isEmpty ? "-" : "\(d[2][0].string!) \(d[2][1].string!) \(d[2][2].int)"]
     })
     check("savings", m.savingsGoals.map(\.id), g["savings"]!.items.map { $0.string! })
+    check("favorites", m.favorites.map(\.id), g["favorites"]!.items.map { $0.string! })
     // An entry saved as it was read changes nothing, from either side of a transfer
     for t in m.transactions {
         check("edit \(t.id) unchanged", m.writes(editing: t.id, to: m.entry(t.id)!, now: 0)?.writes.count, 0)
