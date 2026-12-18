@@ -1,27 +1,49 @@
+import type { Edge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/types";
 import { isSameMonth, startOfMonth, subMonths } from "date-fns";
-import { Archive, CheckCircle2, ChevronRight, Circle, Trash2 } from "lucide-react";
+import {
+  Archive,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  Plus,
+  SearchX,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { twJoin } from "tailwind-merge";
+import { CommandMenuContent } from "@/app/CommandMenu";
+import { type Command, useCommands } from "@/app/commands";
 import { Currency } from "@/components/Currency";
+import { EmptyState } from "@/components/EmptyState";
 import { CellFields, cellInputClass } from "@/components/fields";
 import { AmountCell, HeaderCell } from "@/components/Table";
+import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { evaluateAmount } from "@/lib/amountExpression";
 import { emptyFilterState, type FilterState, matchesFilters } from "@/lib/filters";
 import { cn } from "@/lib/utils";
-import type { Budget, BudgetCategory } from "@/models/Budget";
+import { Budget, type BudgetCategory } from "@/models/Budget";
 import type { Goal } from "@/models/Goal";
-import type { Ledger } from "@/models/Ledger";
+import type { BudgetPlace, Ledger } from "@/models/Ledger";
 import { serializeDate } from "@/utils/dateSerialize";
 import { formatCurrency, formatCurrencyInput } from "@/utils/formatting";
 import { ActivityPopover } from "./ActivityPopover";
 import { BudgetPanel } from "./BudgetPanel";
-import { useBudgetDragging, useBudgetRowDrag, useGroupDrop } from "./budgetDragAndDrop";
+import { deleteGroup, envelopeCommands, groupCommands } from "./budgetCommands";
+import {
+  useBudgetDragging,
+  useBudgetRowDrag,
+  useGroupDragging,
+  useGroupRowDrag,
+} from "./budgetDragAndDrop";
 import { budgetFilters } from "./budgetFilters";
 import { MoveMoneyPopover } from "./MoveMoneyPopover";
+import type { NewBudget } from "./NewBudgetDialog";
 
 // Helper to stop event propagation (for cells that shouldn't trigger row selection)
 const stopPropagation = {
@@ -174,49 +196,49 @@ function GoalIndicator({
   );
 }
 
-// Editable category group header with inline rename and delete
+/** A group's name, renamed in place, and a button to delete the group */
 const CategoryHeader = observer(function CategoryHeader({
   category,
   ledger,
+  editing,
+  onEditingChange,
 }: {
   category: BudgetCategory;
   ledger: Ledger;
+  editing: boolean;
+  onEditingChange: (editing: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [name, setName] = useState(category.name);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (editing) {
+    if (!editing) return;
+    setName(category.name);
+    // Once the name is in
+    requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
-    }
-  }, [editing]);
+    });
+  }, [editing, category]);
 
   const commit = () => {
     const trimmed = name.trim();
-    if (trimmed && trimmed !== category.name) {
-      category.setName(trimmed);
-    } else {
-      setName(category.name);
-    }
-    setEditing(false);
+    if (trimmed && trimmed !== category.name) category.setName(trimmed);
+    onEditingChange(false);
   };
 
   if (editing) {
     return (
       <input
         ref={inputRef}
+        aria-label="Group name"
         className={cn(cellInputClass, "w-auto font-semibold")}
         value={name}
         onChange={(e) => setName(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") commit();
-          if (e.key === "Escape") {
-            setName(category.name);
-            setEditing(false);
-          }
+          if (e.key === "Escape") onEditingChange(false);
         }}
       />
     );
@@ -227,10 +249,7 @@ const CategoryHeader = observer(function CategoryHeader({
       <button
         type="button"
         className="cursor-pointer text-left text-sm font-semibold hover:underline"
-        onClick={() => {
-          setName(category.name);
-          setEditing(true);
-        }}
+        onClick={() => onEditingChange(true)}
       >
         {category.name}
       </button>
@@ -238,13 +257,26 @@ const CategoryHeader = observer(function CategoryHeader({
         type="button"
         className="opacity-0 group-hover:opacity-100 transition-opacity text-ink-faint hover:text-negative-ink"
         title="Delete group"
-        onClick={() => ledger.removeBudgetCategory(category)}
+        onClick={() => deleteGroup(ledger, category)}
       >
         <Trash2 size={14} />
       </button>
     </div>
   );
 });
+
+/** Where a dragged row would go: a line along the row's top or bottom */
+function DropLine({ edge }: { edge: Edge | null }) {
+  if (!edge) return null;
+  return (
+    <div
+      className={twJoin(
+        "pointer-events-none absolute right-6 left-8 z-1 h-0.5 rounded-full bg-selection",
+        edge === "top" ? "-top-px" : "-bottom-px"
+      )}
+    />
+  );
+}
 
 const BudgetRow = observer(function BudgetRow({
   budget,
@@ -275,6 +307,7 @@ const BudgetRow = observer(function BudgetRow({
   return (
     <tr
       ref={ref}
+      data-budget-id={budget.id}
       className={twJoin(
         "relative cursor-pointer border-b border-line",
         budget.isArchived && "text-ink-muted",
@@ -284,14 +317,7 @@ const BudgetRow = observer(function BudgetRow({
       onClick={onSelect}
     >
       <td className="pl-8 align-middle">
-        {edge && (
-          <div
-            className={twJoin(
-              "pointer-events-none absolute right-6 left-8 z-1 h-0.5 rounded-full bg-selection",
-              edge === "top" ? "-top-px" : "-bottom-px"
-            )}
-          />
-        )}
+        <DropLine edge={edge} />
         {budget.goal && (
           <div className="flex justify-end">
             <GoalIndicator goal={budget.goal} month={currentMonth} className="flex" />
@@ -333,6 +359,7 @@ const GroupRow = observer(function GroupRow({
   ledger,
   currentMonth,
   collapsed,
+  draggable,
   onToggle,
 }: {
   children: React.ReactNode;
@@ -342,20 +369,23 @@ const GroupRow = observer(function GroupRow({
   ledger: Ledger;
   currentMonth: Date;
   collapsed: boolean;
+  draggable: boolean;
   /** Left out when there is nothing to collapse */
   onToggle?: () => void;
 }) {
   const ref = useRef<HTMLTableRowElement>(null);
-  const over = useGroupDrop(ref, category, ledger);
+  const { over, edge, dragging } = useGroupRowDrag(ref, category, ledger, draggable);
   const total = (amount: (budget: Budget) => number) =>
     formatCurrency(budgets.reduce((sum, budget) => sum + amount(budget), 0));
   const name = category?.name ?? "No group";
   return (
     <tr
       ref={ref}
+      data-group-id={category?.id}
       className={cn(
-        "border-b border-line",
+        "relative border-b border-line",
         over ? "bg-selection-soft" : "bg-ground/50",
+        dragging && "opacity-40",
         onToggle && "cursor-pointer"
       )}
       onClick={(e) => {
@@ -364,6 +394,7 @@ const GroupRow = observer(function GroupRow({
       }}
     >
       <td className="pl-8">
+        <DropLine edge={edge} />
         {onToggle && (
           <div className="flex justify-end">
             <button
@@ -421,34 +452,36 @@ function useCollapsedGroups() {
   return [collapsed, toggle] as const;
 }
 
+const groupKey = (category: BudgetCategory | null) => category?.id ?? "uncategorized";
+
+const scrollToBudget = (budget: Budget) =>
+  requestAnimationFrame(() =>
+    document.querySelector(`[data-budget-id="${budget.id}"]`)?.scrollIntoView({ block: "nearest" })
+  );
+
 interface BudgetTableProps {
   ledger: Ledger;
   currentMonth: Date;
   filters?: FilterState;
+  onNew: (request: NewBudget) => void;
 }
 
 export const BudgetTable = observer(function BudgetTable({
   currentMonth,
   ledger,
   filters = emptyFilterState,
+  onNew,
 }: BudgetTableProps) {
   const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
   const [editing, setEditing] = useState<{ budget: Budget; month: Date } | null>(null);
+  const [renaming, setRenaming] = useState<BudgetCategory | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [collapsed, toggleCollapsed] = useCollapsedGroups();
+  // What the context menu acts on
+  const [menuTarget, setMenuTarget] = useState<Budget | BudgetCategory | null>(null);
   const dragging = useBudgetDragging();
+  const draggingGroup = useGroupDragging();
   const filtering = filters.query.trim() !== "" || filters.enabledToggles.size > 0;
-
-  // Handle Escape key to close panel
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && selectedBudget) {
-        setSelectedBudget(null);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [selectedBudget]);
 
   const filterSpec = budgetFilters(ledger, currentMonth);
   const visible = ledger.budgets.filter(
@@ -459,16 +492,160 @@ export const BudgetTable = observer(function BudgetTable({
   // Empty groups show unless filtering, so envelopes can be dragged in; No group only while dragging
   const groups = [
     ...ledger.budgetCategories.map((category) => ({
-      key: category.id,
+      key: groupKey(category),
       category,
       budgets: active.filter((budget) => budget.budgetCategory === category),
     })),
     {
-      key: "uncategorized",
+      key: groupKey(null),
       category: null,
       budgets: active.filter((budget) => !budget.budgetCategory),
     },
   ].filter((group) => group.budgets.length > 0 || (group.category ? !filtering : dragging));
+  // While filtering, every match shows; while a group is dragged, only the groups
+  const isCollapsed = (key: string) => draggingGroup || (!filtering && collapsed.has(key));
+  const expand = (category: BudgetCategory | null) => {
+    if (collapsed.has(groupKey(category))) toggleCollapsed(groupKey(category));
+  };
+
+  // The envelopes as shown, for moving the selection with the keyboard
+  const shown = [
+    ...groups.flatMap((group) => (isCollapsed(group.key) ? [] : group.budgets)),
+    ...(showArchived ? archived : []),
+  ];
+
+  const select = (budget: Budget) => {
+    setSelectedBudget(budget);
+    scrollToBudget(budget);
+  };
+
+  const moveSelection = (delta: number) => {
+    if (shown.length === 0) return;
+    const index = selectedBudget ? shown.indexOf(selectedBudget) : -1;
+    select(
+      index === -1
+        ? shown[delta > 0 ? 0 : shown.length - 1]!
+        : shown[Math.min(Math.max(index + delta, 0), shown.length - 1)]!
+    );
+  };
+
+  /** Where moving an envelope one place up or down puts it: past the end of its group, into the next */
+  const steps = (budget: Budget) => {
+    if (filtering || budget.isArchived) return {};
+    const g = groups.findIndex((group) => group.budgets.includes(budget));
+    if (g === -1) return {};
+    const { budgets } = groups[g]!;
+    const i = budgets.indexOf(budget);
+    const go = (place: BudgetPlace, into: BudgetCategory | null) => () => {
+      ledger.moveBudget(budget, place);
+      expand(into);
+      scrollToBudget(budget);
+    };
+    const previous = groups[g - 1];
+    const next = groups[g + 1];
+    return {
+      moveUp:
+        i > 0
+          ? go({ before: budgets[i - 1]! }, budget.budgetCategory)
+          : previous
+            ? go({ lastIn: previous.category }, previous.category)
+            : undefined,
+      moveDown:
+        i < budgets.length - 1
+          ? go({ after: budgets[i + 1]! }, budget.budgetCategory)
+          : next
+            ? go({ firstIn: next.category }, next.category)
+            : budget.budgetCategory
+              ? go({ firstIn: null }, null)
+              : undefined,
+    };
+  };
+
+  const commandsForBudget = (budget: Budget) =>
+    envelopeCommands(budget, {
+      editAssigned: () => setEditing({ budget, month: currentMonth }),
+      // Through its button, so it opens as it does when clicked
+      moveMoney: () =>
+        setTimeout(() =>
+          document
+            .querySelector<HTMLElement>(`[data-budget-id="${budget.id}"] [data-move-money]`)
+            ?.click()
+        ),
+      ...steps(budget),
+    });
+
+  const commandsForGroup = (category: BudgetCategory) => {
+    const categories = ledger.budgetCategories;
+    const i = categories.indexOf(category);
+    const key = groupKey(category);
+    return groupCommands(ledger, category, {
+      collapsed: collapsed.has(key),
+      rename: () => setRenaming(category),
+      newEnvelope: () => onNew({ kind: "envelope", group: category }),
+      toggleCollapsed:
+        !filtering && groups.find((group) => group.key === key)?.budgets.length
+          ? () => toggleCollapsed(key)
+          : undefined,
+      moveUp:
+        i > 0
+          ? () => ledger.moveBudgetCategory(category, { before: categories[i - 1]! })
+          : undefined,
+      moveDown:
+        i < categories.length - 1
+          ? () => ledger.moveBudgetCategory(category, { after: categories[i + 1]! })
+          : undefined,
+    });
+  };
+
+  const navigation: Command[] = editing
+    ? []
+    : [
+        {
+          id: "next-envelope",
+          label: "Next envelope",
+          keys: ["arrowdown", "j"],
+          run: () => moveSelection(1),
+        },
+        {
+          id: "previous-envelope",
+          label: "Previous envelope",
+          keys: ["arrowup", "k"],
+          run: () => moveSelection(-1),
+        },
+        ...(selectedBudget
+          ? [
+              {
+                id: "close-envelope",
+                label: "Close",
+                keys: ["escape"],
+                run: () => setSelectedBudget(null),
+              },
+            ]
+          : []),
+      ].map((command) => ({ ...command, group: "select" as const, hidden: true }));
+
+  useCommands([
+    ...(selectedBudget && !editing ? commandsForBudget(selectedBudget) : []),
+    ...navigation,
+  ]);
+
+  // Right-clicking an envelope or a group offers its commands
+  const handleContextMenu = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    const budgetId = target.closest<HTMLElement>("[data-budget-id]")?.dataset.budgetId;
+    const groupId = target.closest<HTMLElement>("[data-group-id]")?.dataset.groupId;
+    setMenuTarget(
+      (budgetId && ledger.getBudgetByID(budgetId)) ||
+        (groupId && ledger.getBudgetCategoryByID(groupId)) ||
+        null
+    );
+  };
+  const menuCommands =
+    menuTarget instanceof Budget
+      ? commandsForBudget(menuTarget)
+      : menuTarget
+        ? commandsForGroup(menuTarget)
+        : [];
 
   const row = (budget: Budget) => (
     <BudgetRow
@@ -484,71 +661,108 @@ export const BudgetTable = observer(function BudgetTable({
     />
   );
 
+  const empty = visible.length === 0 && (
+    <tr>
+      <td colSpan={5}>
+        {filtering ? (
+          <EmptyState icon={SearchX} title="Nothing matches">
+            No envelopes match these filters.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            icon={Wallet}
+            title="No envelopes yet"
+            actions={
+              <Button variant="primary" onClick={() => onNew({ kind: "envelope" })}>
+                <Plus />
+                New envelope
+              </Button>
+            }
+          >
+            An envelope holds money for one purpose: rent, groceries, a holiday.
+          </EmptyState>
+        )}
+      </td>
+    </tr>
+  );
+
   return (
     <div className="flex h-full bg-surface">
-      <div className="flex-1 overflow-auto min-w-0">
-        <table className="table w-full table-fixed">
-          <thead className="sticky top-0 bg-surface z-10">
-            <tr className="border-b border-line bg-ground/50">
-              <th className="w-[64px] p-1 pl-8" />
-              <th className="px-3 pr-2">
-                <HeaderCell>Budget</HeaderCell>
-              </th>
-              <th className="w-[160px] px-3 pr-5">
-                <HeaderCell alignRight>Budgeted</HeaderCell>
-              </th>
-              <th className="w-[160px] px-3 pr-5">
-                <HeaderCell alignRight>Activity</HeaderCell>
-              </th>
-              <th className="w-[160px] pr-9">
-                <HeaderCell alignRight>Available</HeaderCell>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((group) => {
-              // While filtering, every match shows
-              const isCollapsed = !filtering && collapsed.has(group.key);
-              const canCollapse = !filtering && group.budgets.length > 0;
-              return (
-                <Fragment key={group.key}>
-                  <GroupRow
-                    category={group.category}
-                    budgets={group.budgets}
-                    ledger={ledger}
-                    currentMonth={currentMonth}
-                    collapsed={isCollapsed}
-                    onToggle={canCollapse ? () => toggleCollapsed(group.key) : undefined}
-                  >
-                    {group.category ? (
-                      <CategoryHeader category={group.category} ledger={ledger} />
-                    ) : (
-                      "No group"
-                    )}
-                  </GroupRow>
-                  {!isCollapsed && group.budgets.map(row)}
-                </Fragment>
-              );
-            })}
-            {archived.length > 0 && (
-              <tr className="border-b border-line">
-                <td className="p-1 pl-8" />
-                <td colSpan={4} className="py-2 px-3 pr-2">
-                  <button
-                    type="button"
-                    className="flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink"
-                    onClick={() => setShowArchived(!showArchived)}
-                  >
-                    <Archive size={14} />
-                    {showArchived ? "Hide" : "Show"} archived ({archived.length})
-                  </button>
-                </td>
-              </tr>
-            )}
-            {showArchived && archived.map(row)}
-          </tbody>
-        </table>
-      </div>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: picks the context menu's target; its commands are on the keyboard and in the palette too */}
+          <div className="flex-1 overflow-auto min-w-0" onContextMenu={handleContextMenu}>
+            <table className="table w-full table-fixed">
+              <thead className="sticky top-0 bg-surface z-10">
+                <tr className="border-b border-line bg-ground/50">
+                  <th className="w-[64px] p-1 pl-8" />
+                  <th className="px-3 pr-2">
+                    <HeaderCell>Budget</HeaderCell>
+                  </th>
+                  <th className="w-[160px] px-3 pr-5">
+                    <HeaderCell alignRight>Budgeted</HeaderCell>
+                  </th>
+                  <th className="w-[160px] px-3 pr-5">
+                    <HeaderCell alignRight>Activity</HeaderCell>
+                  </th>
+                  <th className="w-[160px] pr-9">
+                    <HeaderCell alignRight>Available</HeaderCell>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => {
+                  const groupCollapsed = isCollapsed(group.key);
+                  const canCollapse = !filtering && group.budgets.length > 0;
+                  return (
+                    <Fragment key={group.key}>
+                      <GroupRow
+                        category={group.category}
+                        budgets={group.budgets}
+                        ledger={ledger}
+                        currentMonth={currentMonth}
+                        collapsed={groupCollapsed}
+                        draggable={!filtering && renaming !== group.category}
+                        onToggle={canCollapse ? () => toggleCollapsed(group.key) : undefined}
+                      >
+                        {group.category ? (
+                          <CategoryHeader
+                            category={group.category}
+                            ledger={ledger}
+                            editing={renaming === group.category}
+                            onEditingChange={(on) => setRenaming(on ? group.category : null)}
+                          />
+                        ) : (
+                          "No group"
+                        )}
+                      </GroupRow>
+                      {!groupCollapsed && group.budgets.map(row)}
+                    </Fragment>
+                  );
+                })}
+                {empty}
+                {archived.length > 0 && (
+                  <tr className="border-b border-line">
+                    <td className="p-1 pl-8" />
+                    <td colSpan={4} className="py-2 px-3 pr-2">
+                      <button
+                        type="button"
+                        className="flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink"
+                        onClick={() => setShowArchived(!showArchived)}
+                      >
+                        <Archive size={14} />
+                        {showArchived ? "Hide" : "Show"} archived ({archived.length})
+                      </button>
+                    </td>
+                  </tr>
+                )}
+                {showArchived && archived.map(row)}
+              </tbody>
+            </table>
+          </div>
+        </ContextMenuTrigger>
+        <CommandMenuContent commands={menuCommands} />
+      </ContextMenu>
       <BudgetPanel
         budget={selectedBudget}
         currentMonth={currentMonth}

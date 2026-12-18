@@ -14,12 +14,14 @@ import type { Budget, BudgetCategory } from "@/models/Budget";
 import type { Ledger } from "@/models/Ledger";
 
 const BUDGET = Symbol("budget");
+const GROUP = Symbol("group");
 
 type DragData = Record<string | symbol, unknown>;
 
 const draggedBudget = (data: DragData) => (data[BUDGET] as Budget | undefined) ?? null;
+const draggedGroup = (data: DragData) => (data[GROUP] as BudgetCategory | undefined) ?? null;
 
-/** The envelope's name next to the pointer, instead of a picture of the whole row */
+/** The name next to the pointer, instead of a picture of the whole row */
 function renderPreview(container: HTMLElement, name: string) {
   const preview = document.createElement("div");
   preview.className =
@@ -81,31 +83,75 @@ export function useBudgetRowDrag(
   return { edge, dragging };
 }
 
-/** Makes a group row a place to drop envelopes: they go to the top of the group */
-export function useGroupDrop(
+/**
+ * Makes a group row a place to drop envelopes, which go to the top of the group. A group of its
+ * own can be dragged, and other groups dropped above or below it: `edge` is where one would go.
+ */
+export function useGroupRowDrag(
   ref: RefObject<HTMLElement | null>,
   category: BudgetCategory | null,
-  ledger: Ledger
+  ledger: Ledger,
+  enabled: boolean
 ) {
   const [over, setOver] = useState(false);
+  const [edge, setEdge] = useState<Edge | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    return dropTargetForElements({
-      element,
-      canDrop: ({ source }) => draggedBudget(source.data) !== null,
-      onDragEnter: () => setOver(true),
-      onDragLeave: () => setOver(false),
-      onDrop: ({ source }) => {
-        setOver(false);
-        const moved = draggedBudget(source.data);
-        if (moved) ledger.moveBudget(moved, { firstIn: category });
-      },
-    });
-  }, [ref, category, ledger]);
+    const leave = () => {
+      setOver(false);
+      setEdge(null);
+    };
+    return combine(
+      ...(category && enabled
+        ? [
+            draggable({
+              element,
+              getInitialData: () => ({ [GROUP]: category }),
+              onGenerateDragPreview: ({ nativeSetDragImage }) =>
+                setCustomNativeDragPreview({
+                  nativeSetDragImage,
+                  getOffset: pointerOutsideOfPreview({ x: "12px", y: "8px" }),
+                  render: ({ container }) => renderPreview(container, category.name),
+                }),
+              onDragStart: () => setDragging(true),
+              onDrop: () => setDragging(false),
+            }),
+          ]
+        : []),
+      dropTargetForElements({
+        element,
+        canDrop: ({ source }) =>
+          draggedBudget(source.data) !== null ||
+          (category !== null && draggedGroup(source.data) !== null),
+        getData: ({ input, element }) =>
+          attachClosestEdge({}, { input, element, allowedEdges: ["top", "bottom"] }),
+        onDrag: ({ self, source }) => {
+          if (draggedBudget(source.data)) setOver(true);
+          else
+            setEdge(draggedGroup(source.data) === category ? null : extractClosestEdge(self.data));
+        },
+        onDragLeave: leave,
+        onDrop: ({ self, source }) => {
+          leave();
+          const budget = draggedBudget(source.data);
+          const group = draggedGroup(source.data);
+          if (budget) ledger.moveBudget(budget, { firstIn: category });
+          else if (group && category)
+            ledger.moveBudgetCategory(
+              group,
+              extractClosestEdge(self.data) === "bottom"
+                ? { after: category }
+                : { before: category }
+            );
+        },
+      })
+    );
+  }, [ref, category, ledger, enabled]);
 
-  return over;
+  return { over, edge, dragging };
 }
 
 /** Whether an envelope is being dragged anywhere */
@@ -115,6 +161,21 @@ export function useBudgetDragging() {
     () =>
       monitorForElements({
         canMonitor: ({ source }) => draggedBudget(source.data) !== null,
+        onDragStart: () => setDragging(true),
+        onDrop: () => setDragging(false),
+      }),
+    []
+  );
+  return dragging;
+}
+
+/** Whether a group is being dragged anywhere */
+export function useGroupDragging() {
+  const [dragging, setDragging] = useState(false);
+  useEffect(
+    () =>
+      monitorForElements({
+        canMonitor: ({ source }) => draggedGroup(source.data) !== null,
         onDragStart: () => setDragging(true),
         onDrop: () => setDragging(false),
       }),
