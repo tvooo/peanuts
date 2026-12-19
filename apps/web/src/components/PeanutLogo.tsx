@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-/** The app icon: a white peanut on a green tile, as public/favicon.svg */
+/** The app icon at small sizes: "p." in white on a green tile, as public/favicon.svg */
 export function PeanutLogo({ size }: { size: number }) {
   const gradient = useId();
   return (
@@ -12,11 +12,11 @@ export function PeanutLogo({ size }: { size: number }) {
         </linearGradient>
       </defs>
       <rect width="100" height="100" rx="22.4" fill={`url(#${gradient})`} />
-      <path
-        transform="translate(50 50) rotate(-30) scale(0.72)"
-        d="M -39.5 0 C -39.5 -9.53 -31.78 -17.25 -22.25 -17.25 C -11.12 -17.25 -11.12 -12.5 0 -12.5 C 11.13 -12.5 11.13 -17.25 22.25 -17.25 C 31.78 -17.25 39.5 -9.53 39.5 0 C 39.5 9.53 31.78 17.25 22.25 17.25 C 11.13 17.25 11.13 12.5 0 12.5 C -11.12 12.5 -11.12 17.25 -22.25 17.25 C -31.78 17.25 -39.5 9.53 -39.5 0 Z"
-        fill="#FFFFFF"
-      />
+      <g transform="translate(50 50) scale(0.82) translate(-45.3 -50)" fill="#FFFFFF">
+        <rect x="17" y="21" width="12" height="64" rx="6" />
+        <circle cx="40" cy="44" r="17" fill="none" stroke="#FFFFFF" strokeWidth="12" />
+        <circle cx="76" cy="59" r="8" />
+      </g>
     </svg>
   );
 }
