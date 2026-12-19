@@ -269,6 +269,46 @@ extension LedgerModel {
     }
 }
 
+// MARK: Envelopes
+
+extension LedgerModel {
+    /// The cells of a new envelope, last in its group (nil: No group), as `Ledger.addBudget` writes them.
+    func writes(newEnvelope name: String, group: String?, now: Int,
+                newId: (String) -> String = ID.new) -> (record: String, writes: [Write]) {
+        let id = newId("b")
+        let siblings = envelopes.filter { $0.id != Self.inflow && $0.group == group }.map { ($0.id, $0.order) }
+        return (id, appending(id, to: siblings, [("name", name), ("group", group)], now: now))
+    }
+
+    /// The cells of a new group, last, as `Ledger.addBudgetCategory` writes them.
+    func writes(newGroup name: String, now: Int, newId: (String) -> String = ID.new) -> (record: String, writes: [Write]) {
+        let id = newId("g")
+        return (id, appending(id, to: groups.map { ($0.id, $0.order) }, [("name", name)], now: now))
+    }
+
+    /// The cells that favorite an envelope or stop, and those that undo it; nil if it isn't live.
+    func writes(favorite: Bool, envelope id: String) -> (writes: [Write], undo: [Write])? {
+        guard let e = envelope(id) else { return nil }
+        guard e.favorite != favorite else { return ([], []) }
+        let key = CellKey(space: space, record: id, field: "favorite")
+        return ([Write(key: key, value: .bool(favorite))], [Write(key: key, value: .bool(e.favorite))])
+    }
+
+    /// A new record's cells, ordered last among `siblings`, with new order keys for the fewest siblings that make room.
+    /// A trimmed name; fields left out are empty.
+    private func appending(_ id: String, to siblings: [(id: String, order: String?)], _ fields: [(String, String?)],
+                           now: Int) -> [Write] {
+        let (order, moved) = OrderKey.at(siblings.map { (item: $0.id, key: $0.order) }, siblings.count)
+        var writes = moved.map { Write(key: CellKey(space: space, record: $0.item, field: "order"), value: .string($0.key)) }
+        let values = fields.map { ($0, $1?.trimmingCharacters(in: .whitespacesAndNewlines)) } + [("order", order)]
+        for case let (field, value?) in values where !value.isEmpty {
+            writes.append(Write(key: CellKey(space: space, record: id, field: field), value: .string(value)))
+        }
+        writes.append(Write(key: CellKey(space: space, record: id, field: "created"), value: .int(now)))
+        return writes
+    }
+}
+
 // MARK: Writing
 
 extension Peanuts {
@@ -315,6 +355,35 @@ extension Peanuts {
         guard !writes.isEmpty else { return nil }
         try write(writes)
         return Change(record: record, undo: undo)
+    }
+
+    /// Adds an envelope, last in its group (nil: No group). Undoing deletes it.
+    @discardableResult
+    public func addEnvelope(named name: String, group: String?, in space: String) throws -> Change {
+        let model = try ledger(space)
+        let (record, writes) = model.writes(newEnvelope: name, group: group, now: Int(client.now()))
+        try write(writes)
+        return Change(record: record, undo: model.writes(deleting: record).writes)
+    }
+
+    /// Adds a group, last. Undoing deletes it.
+    @discardableResult
+    public func addGroup(named name: String, in space: String) throws -> Change {
+        let model = try ledger(space)
+        let (record, writes) = model.writes(newGroup: name, now: Int(client.now()))
+        try write(writes)
+        return Change(record: record, undo: model.writes(deleting: record).writes)
+    }
+
+    /// Favorites an envelope or stops; nil when that changes nothing. Undoing puts it back.
+    @discardableResult
+    public func setFavorite(_ favorite: Bool, envelope: String, in space: String) throws -> Change? {
+        guard let (writes, undo) = try ledger(space).writes(favorite: favorite, envelope: envelope) else {
+            throw StorageError(description: "no envelope \(envelope)")
+        }
+        guard !writes.isEmpty else { return nil }
+        try write(writes)
+        return Change(record: envelope, undo: undo)
     }
 
     /// Deletes a record. Undoing restores it.

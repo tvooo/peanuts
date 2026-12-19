@@ -77,7 +77,13 @@ struct EnvelopeView: View {
         .navigationSubtitle(monthLabel(month))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let entering, e != nil {
+            if let entering, let e {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(e.favorite ? "Unfavorite" : "Favorite", systemImage: e.favorite ? "star.fill" : "star") {
+                        _ = try? peanuts.setFavorite(!e.favorite, envelope: envelope, in: space)
+                    }
+                    .tint(e.favorite ? Color.pnIssue : nil)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Add", systemImage: "plus") {
                         Button("Add Transaction", systemImage: "cart") { entering.add(AddPrefill(envelope: envelope)) }

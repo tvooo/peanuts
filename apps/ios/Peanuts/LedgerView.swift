@@ -16,6 +16,7 @@ struct LedgerView: View {
     @State private var settings = false
     @State private var entry: EntrySheet?
     @State private var moving: MovePrefill?
+    @State private var creating: NewBudgetRequest?
     @State private var done: Done?
 
     enum Page { case dashboard, budget, accounts }
@@ -62,6 +63,9 @@ struct LedgerView: View {
         .sheet(item: $moving) { prefill in
             MoveMoneyView(space: space, prefill: prefill) { done = Done(change: $0, text: "Moved") }
         }
+        .sheet(item: $creating) { request in
+            NewBudgetView(space: space, request: request) { done = Done(change: $0, text: $1) }
+        }
         .sensoryFeedback(.success, trigger: done?.id) { _, new in new != nil }
         .task(id: done?.id) {
             guard done != nil else { return }
@@ -94,7 +98,7 @@ struct LedgerView: View {
         }
         .tabViewBottomAccessory(isEnabled: writable) { accessory }
         .environment(\.entering, writable ? Entering(add: { entry = .add($0) }, move: { moving = $0 }, edit: { entry = .edit($0) },
-                                                      done: { done = Done(change: $0, text: $1) }) : nil)
+                                                      create: { creating = $0 }, done: { done = Done(change: $0, text: $1) }) : nil)
     }
 
     @ViewBuilder private var accessory: some View {

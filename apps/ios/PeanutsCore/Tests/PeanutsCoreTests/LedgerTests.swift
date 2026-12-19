@@ -148,11 +148,11 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
         #expect(found.isEmpty, "\(found.count) differences: \(found.prefix(10).joined(separator: "\n"))")
     }
 
-    /// Entries and moves make the cells the web makes for them.
+    /// Entries, moves, envelopes and groups make the cells the web makes for them.
     @Test func made() throws {
         let (_, model) = try load("starter")
         let cases = try #require(JSON.parse(try String(contentsOf: goldenDir.appending(path: "made.json"), encoding: .utf8)))
-        #expect(cases["cases"]!.items.count == 14)
+        #expect(cases["cases"]!.items.count == 18)
         let cells = { (writes: [Write]) in writes.map { "\($0.key.record) \($0.key.field) \($0.value.text)" }.sorted() }
         let golden = { (cells: JSON?) in (cells?.items ?? []).map { "\($0[0].string!) \($0[1].string!) \($0[2].text)" }.sorted() }
         for c in cases["cases"]!.items {
@@ -167,6 +167,12 @@ private func differences(_ g: JSON, _ m: LedgerModel) -> [String] {
                                     now: now, newId: newId)?.writes
             } else if c["kind"]!.string == "delete" {
                 (made, undo) = model.writes(deleting: c["record"]!.string!)
+            } else if c["kind"]!.string == "envelope" {
+                made = model.writes(newEnvelope: c["label"]!.string!, group: c["group"]!.string, now: now, newId: newId).writes
+            } else if c["kind"]!.string == "group" {
+                made = model.writes(newGroup: c["label"]!.string!, now: now, newId: newId).writes
+            } else if c["kind"]!.string == "favorite" {
+                (made, undo) = try #require(model.writes(favorite: c["favorite"]!.bool!, envelope: c["record"]!.string!))
             } else {
                 let p = c["payee"]!
                 let payee: LedgerModel.NewEntry.Payee =

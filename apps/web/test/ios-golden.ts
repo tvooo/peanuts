@@ -6,7 +6,7 @@ import { compareBytes, derivedId, MemoryStorage, MIN_HLC, type Write } from "@pe
 import { test, vi } from "vitest";
 import { addNewEntries } from "@/features/budget/newEntries";
 import type { Account } from "@/models/Account";
-import { type Budget, INFLOW_ID } from "@/models/Budget";
+import { Budget, BudgetCategory, INFLOW_ID } from "@/models/Budget";
 import { Ledger } from "@/models/Ledger";
 import { Payee } from "@/models/Payee";
 import { importLedger, openSession } from "@/models/session";
@@ -658,6 +658,35 @@ async function made() {
   await record({ kind: "delete", name: "delete", record: gone.id }, () => ledger.remove(gone), {});
   written = [];
   ledger.restore(gone);
+  await ledger.settled();
+  cases[cases.length - 1]!.undo = written.map((w) => [w.record, w.field, w.value]);
+
+  // As the new-envelope dialog makes them, from the name typed; each in a group the others leave alone
+  const envelopeIn = (name: string, label: string, group: BudgetCategory | null) => {
+    const budget = new Budget({ ledger, id: derivedId("b", `made|${name}`) });
+    budget.name = label.trim();
+    budget.budgetCategory = group;
+    const input = { kind: "envelope", name, label, group: group?.id ?? null };
+    return record(input, () => ledger.addBudget(budget), { b: budget.id });
+  };
+  await envelopeIn("envelope", "Geschenke", ledger.budgetCategories[0]!);
+  await envelopeIn("envelope without a group", " Urlaub ", null);
+  const group = new BudgetCategory({ ledger, id: derivedId("g", "made|group") });
+  group.name = "Haustier";
+  await record(
+    { kind: "group", name: "group", label: "Haustier " },
+    () => ledger.addBudgetCategory(group),
+    {
+      g: group.id,
+    }
+  );
+
+  const unstarred = ledger.activeBudgets.find((b) => !b.isFavorited)!;
+  await record({ kind: "favorite", name: "favorite", record: unstarred.id, favorite: true }, () =>
+    unstarred.setIsFavorited(true)
+  );
+  written = [];
+  unstarred.setIsFavorited(false);
   await ledger.settled();
   cases[cases.length - 1]!.undo = written.map((w) => [w.record, w.field, w.value]);
   return cases;

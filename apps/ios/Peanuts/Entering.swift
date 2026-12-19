@@ -25,11 +25,20 @@ struct MovePrefill: Identifiable, Equatable {
     var amount = 0
 }
 
-/// Opens the entry and move sheets, and offers to undo a change.
+/// What the new-envelope sheet makes: an envelope in a group (nil: No group), or a group.
+struct NewBudgetRequest: Identifiable, Equatable {
+    enum Kind { case envelope, group }
+    let id = UUID()
+    let kind: Kind
+    var group: String?
+}
+
+/// Opens the entry, move and new-envelope sheets, and offers to undo a change.
 struct Entering: Equatable {
     let add: (AddPrefill) -> Void
     let move: (MovePrefill) -> Void
     let edit: (EditRequest) -> Void
+    let create: (NewBudgetRequest) -> Void
     /// Shows that something changed, to undo: "Deleted".
     let done: (Peanuts.Change, String) -> Void
 
