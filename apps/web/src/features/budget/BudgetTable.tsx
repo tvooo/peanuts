@@ -121,7 +121,7 @@ function AssignmentInput({
           <Input
             autoFocus
             type="text"
-            className="tabular-nums text-right"
+            className="amount tabular-nums text-right"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onFocus={() => setPopoverOpen(true)}
@@ -350,7 +350,7 @@ const BudgetRow = observer(function BudgetRow({
 });
 
 // Group totals line up with the amounts below: the cells' padding plus AmountCell's own
-const groupTotalClass = "py-2 text-right text-sm font-semibold tabular-nums text-ink-muted";
+const groupTotalClass = "py-2 text-right text-sm font-semibold amount tabular-nums text-ink-muted";
 
 const GroupRow = observer(function GroupRow({
   children,

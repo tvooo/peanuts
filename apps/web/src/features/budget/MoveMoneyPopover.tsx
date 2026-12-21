@@ -196,7 +196,7 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
                 <Input
                   id="amount"
                   type="text"
-                  className="tabular-nums"
+                  className="amount tabular-nums"
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
                   placeholder="0,00"

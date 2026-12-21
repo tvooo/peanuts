@@ -39,7 +39,7 @@ export function AmountCell({
     <div className="text-right px-3">
       <span
         className={twJoin(
-          "text-right self-end text-sm tabular-nums",
+          "text-right self-end text-sm amount tabular-nums",
           highlightNegativeAmount && amount < 0 && "text-negative-ink",
           highlightPositiveAmount && amount > 0 && "text-positive-ink",
           amount === 0 && "text-ink-faint",
@@ -80,7 +80,7 @@ export function OutInAmountCells({
     <>
       <td className={twJoin("py-2 pr-2", className)} onClick={onClick}>
         <div className="text-right px-3">
-          <span className={twJoin("text-right self-end text-sm tabular-nums")}>
+          <span className="text-right self-end text-sm amount tabular-nums">
             {outAmount > 0 ? formatCurrencyInput(outAmount) : ""}
           </span>
         </div>
@@ -89,7 +89,7 @@ export function OutInAmountCells({
         <div className="text-right px-3">
           <span
             className={twJoin(
-              "text-right self-end text-sm tabular-nums",
+              "text-right self-end text-sm amount tabular-nums",
               highlightPositiveAmount && inAmount > 0 && "text-positive-ink"
             )}
           >

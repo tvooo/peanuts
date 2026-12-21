@@ -1,6 +1,6 @@
 # Peanuts for iOS
 
-SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. It pairs and enrolls, then shows each ledger's budget by month and its accounts with their transactions, updating as syncs arrive. It adds, edits and deletes transactions and transfers, moves money between envelopes, adds envelopes and groups, and favorites envelopes, writing the cells the web app writes for them. It doesn't change how a transaction is split, or turn a transaction into a transfer or back.
+SwiftUI app (`Peanuts/`) on the Swift core (`PeanutsCore/`, local package). Light only, iPhone, iOS 26.1+. It pairs and enrolls, then shows each ledger's budget by month and its accounts with their transactions, updating as syncs arrive. It adds, edits and deletes transactions and transfers, moves money between envelopes, adds envelopes and groups, and favorites envelopes, writing the cells the web app writes for them. Its eye button blurs every amount, for when someone can see the screen. It doesn't change how a transaction is split, or turn a transaction into a transfer or back.
 
 ```
 xcodegen generate --spec apps/ios/project.yml          # after adding or removing files

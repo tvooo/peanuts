@@ -23,7 +23,7 @@ struct EnvelopeView: View {
                     figure("Activity") { Amount(cents: f.activity, inflow: true) }
                     figure("Available") { AvailableChip(cents: f.available) }
                     if let entering, f.available < 0 {
-                        action("Cover \(formatCurrency(-f.available))") { entering.move(.cover(envelope, month: month, in: model)) }
+                        action("Cover", -f.available) { entering.move(.cover(envelope, month: month, in: model)) }
                     }
                 }
                 if !e.note.isEmpty {
@@ -41,7 +41,7 @@ struct EnvelopeView: View {
                         GoalRow(goal: goal, progress: progress)
                             .listRowInsets(.horizontal, ListInset.horizontal)
                         if let entering, !progress.isComplete {
-                            action("Assign \(formatCurrency(progress.target - progress.current))") {
+                            action("Assign", progress.target - progress.current) {
                                 entering.move(.fund(goal, month: month, in: model))
                             }
                         }
@@ -98,9 +98,17 @@ struct EnvelopeView: View {
     }
 
     /// A button that moves money for this envelope.
-    private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
+    private func action(_ verb: String, _ cents: Int, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Label(title, systemImage: "arrow.left.arrow.right").font(.system(size: 15, weight: .semibold))
+            Label {
+                HStack(spacing: 4) {
+                    Text(verb)
+                    Text(formatCurrency(cents)).monospacedDigit().blurredWhenHidden()
+                }
+            } icon: {
+                Image(systemName: "arrow.left.arrow.right")
+            }
+            .font(.system(size: 15, weight: .semibold))
         }
         .listRowInsets(.horizontal, ListInset.horizontal)
     }
@@ -139,13 +147,13 @@ private struct GoalRow: View {
             HStack {
                 Text(goal.kind == .available ? "Save up" : "Assign each month").foregroundStyle(Color.pnInkMuted)
                 Spacer()
-                Text(formatCurrency(goal.target)).monospacedDigit()
+                Text(formatCurrency(goal.target)).monospacedDigit().blurredWhenHidden()
             }
             .font(.pnBody)
             ProgressView(value: progress.fraction)
                 .tint(progress.isComplete ? Color.pnPositive : Color.pnIssue)
             HStack {
-                Text(formatCurrency(progress.current)).monospacedDigit()
+                Text(formatCurrency(progress.current)).monospacedDigit().blurredWhenHidden()
                 Spacer()
                 Text(progress.isComplete ? "Reached" : percentLabel(progress.fraction))
                     .monospacedDigit()

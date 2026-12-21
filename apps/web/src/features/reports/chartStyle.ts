@@ -47,7 +47,7 @@ export function tidyAxis(group: SvgGroup) {
 /** Same as `tidyAxis`, but for axes whose labels are currency amounts. */
 export function tidyCurrencyAxis(group: SvgGroup) {
   tidyAxis(group);
-  group.selectAll("text").style("font-variant-numeric", "tabular-nums");
+  group.selectAll("text").classed("amount", true).style("font-variant-numeric", "tabular-nums");
 }
 
 const compactCurrency = new Intl.NumberFormat("de-DE", {
@@ -77,12 +77,12 @@ export function drawTooltip(svg: SvgGroup, x: number, y: number, label: string) 
 
   const text = tooltip
     .append("text")
+    .attr("class", "amount")
     .attr("text-anchor", "middle")
     .attr("y", -16)
     .attr("fill", chartColors.tooltipText)
     .style("font-size", "12px")
     .style("font-weight", "600")
-    .style("font-variant-numeric", "tabular-nums")
     .style("font-variant-numeric", "tabular-nums")
     .text(label);
 

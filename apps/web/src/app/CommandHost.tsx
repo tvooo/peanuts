@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Landmark, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, Eye, EyeOff, Landmark, Undo2, X } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -21,6 +21,7 @@ import {
   type CommandGroup as Group,
   useRegisteredCommands,
 } from "./commands";
+import { HIDE_AMOUNTS_KEYS, setAmountsHidden, useAmountsHidden } from "./hideAmounts";
 import { currentToast, dismissToast, undoLast } from "./toast";
 
 const GROUP_LABELS: Record<Group, string> = {
@@ -33,10 +34,11 @@ const GROUP_LABELS: Record<Group, string> = {
   app: "App",
 };
 
-/** Commands of the whole app: undo, navigation */
+/** Commands of the whole app: undo, hiding amounts, navigation */
 function useAppCommands(): Command[] {
   const { ledger } = useLedger();
   const navigate = useNavigate();
+  const hidden = useAmountsHidden();
   const commands: Command[] = [];
   if (currentToast.get()?.undo) {
     commands.push({
@@ -49,6 +51,14 @@ function useAppCommands(): Command[] {
     });
   }
   if (!ledger) return commands;
+  commands.push({
+    id: "hide-amounts",
+    label: hidden ? "Show amounts" : "Hide amounts",
+    group: "app",
+    icon: hidden ? Eye : EyeOff,
+    keys: HIDE_AMOUNTS_KEYS,
+    run: () => setAmountsHidden(!hidden),
+  });
   commands.push({
     id: "go-ledgers",
     label: "All ledgers",

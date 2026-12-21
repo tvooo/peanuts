@@ -42,7 +42,7 @@ export const AvailableToBudgetPopover = observer(function AvailableToBudgetPopov
           </span>
           <div
             className={cn(
-              "text-lg font-semibold tabular-nums",
+              "text-lg font-semibold amount tabular-nums",
               availableToBudget < 0 && "text-negative-ink",
               availableToBudget > 0 && "text-positive-ink"
             )}
@@ -55,22 +55,22 @@ export const AvailableToBudgetPopover = observer(function AvailableToBudgetPopov
         <div className="p-3 space-y-2 text-sm">
           <div className="flex justify-between items-center">
             <span className="text-ink-muted">Rollover from last month</span>
-            <span className="tabular-nums text-positive-ink">
+            <span className="amount tabular-nums text-positive-ink">
               +{formatCurrency(lastMonthAvailable)}
             </span>
           </div>
           <div className="flex justify-between items-center">
             <span className="text-ink-muted">Inflow this month</span>
-            <span className="tabular-nums text-positive-ink">+{formatCurrency(inflow)}</span>
+            <span className="amount tabular-nums text-positive-ink">+{formatCurrency(inflow)}</span>
           </div>
           <div className="flex justify-between items-center">
             <span className="text-ink-muted">Assigned this month</span>
-            <span className="tabular-nums">-{formatCurrency(assignedThisMonth)}</span>
+            <span className="amount tabular-nums">-{formatCurrency(assignedThisMonth)}</span>
           </div>
           {futureNet !== 0 && (
             <div className="flex justify-between items-center">
               <span className="text-ink-muted">Assigned in the future</span>
-              <span className={`tabular-nums ${futureNet >= 0 ? "text-positive-ink" : ""}`}>
+              <span className={`amount tabular-nums ${futureNet >= 0 ? "text-positive-ink" : ""}`}>
                 {futureNet >= 0 ? "+" : ""}
                 {formatCurrency(futureNet)}
               </span>
@@ -78,7 +78,7 @@ export const AvailableToBudgetPopover = observer(function AvailableToBudgetPopov
           )}
           <div className="border-t pt-2 flex justify-between items-center font-medium">
             <span>Available</span>
-            <span className="tabular-nums">{formatCurrency(availableToBudget)}</span>
+            <span className="amount tabular-nums">{formatCurrency(availableToBudget)}</span>
           </div>
         </div>
       </PopoverContent>

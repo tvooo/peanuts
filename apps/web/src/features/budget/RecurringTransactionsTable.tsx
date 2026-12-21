@@ -237,7 +237,7 @@ export const RecurringTransactionsTable = observer(function RecurringTransaction
                     <td colSpan={7} className="">
                       <div className="py-2 px-3 pl-8 pr-2 text-sm font-semibold flex justify-between items-center">
                         <span>{groupKey}</span>
-                        <span className="tabular-nums text-ink-muted">
+                        <span className="amount tabular-nums text-ink-muted">
                           {formatCurrency(groupMonthlyTotal)}/month
                         </span>
                       </div>

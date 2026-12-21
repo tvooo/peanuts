@@ -85,7 +85,7 @@ export const DashboardPage = observer(function DashboardPage() {
           label="Available to budget"
           className={availableToBudget < 0 ? "text-negative-ink" : "text-positive-ink"}
         >
-          <Link to="/budget" className="hover:underline">
+          <Link to="/budget" className="amount hover:underline">
             {formatCurrency(availableToBudget)}
           </Link>
         </Figure>
@@ -160,7 +160,7 @@ export const DashboardPage = observer(function DashboardPage() {
                           <span className="truncate text-sm font-semibold">
                             {goal.budget?.name || "Unknown"}
                           </span>
-                          <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+                          <span className="shrink-0 text-xs amount tabular-nums text-ink-muted">
                             {formatCurrency(goal.progress.current)} of{" "}
                             {formatCurrency(goal.targetAmount)}
                           </span>

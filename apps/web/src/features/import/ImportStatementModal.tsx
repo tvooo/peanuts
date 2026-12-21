@@ -413,7 +413,7 @@ export const ImportStatementModal = observer(function ImportStatementModal({
                       )}
                     </td>
                     <td
-                      className={`py-2 pr-6 text-right whitespace-nowrap tabular-nums ${
+                      className={`py-2 pr-6 text-right whitespace-nowrap amount tabular-nums ${
                         row.amount >= 0 ? "text-positive-ink" : ""
                       }`}
                     >

@@ -5,6 +5,8 @@ import {
   CalendarSync,
   ChartSpline,
   ChevronDown,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   type LucideIcon,
   Pencil,
@@ -16,6 +18,7 @@ import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { useCommands } from "@/app/commands";
+import { HIDE_AMOUNTS_KEYS, setAmountsHidden, useAmountsHidden } from "@/app/hideAmounts";
 import { CreateAccountModal } from "@/components/CreateAccountModal";
 import { Currency } from "@/components/Currency";
 import { cellInputClass } from "@/components/fields";
@@ -23,6 +26,7 @@ import { PeanutLogo } from "@/components/PeanutLogo";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SyncStatus } from "@/features/sync/SyncStatus";
+import { keyLabel } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { Ledger } from "@/models/Ledger";
@@ -98,8 +102,9 @@ export const Sidebar = observer(function Sidebar() {
         )}
       </nav>
 
-      <div className="flex shrink-0 px-2 pb-3">
+      <div className="flex shrink-0 items-center px-2 pb-3">
         <SyncStatus />
+        <HideAmountsButton />
       </div>
 
       <CreateAccountModal
@@ -112,6 +117,24 @@ export const Sidebar = observer(function Sidebar() {
     </aside>
   );
 });
+
+function HideAmountsButton() {
+  const hidden = useAmountsHidden();
+  const label = hidden ? "Show amounts" : "Hide amounts";
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      className="ml-auto"
+      title={`${label} (${keyLabel(HIDE_AMOUNTS_KEYS[0]!)})`}
+      aria-label={label}
+      aria-pressed={hidden}
+      onClick={() => setAmountsHidden(!hidden)}
+    >
+      {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+    </Button>
+  );
+}
 
 const AccountGroup = observer(function AccountGroup({
   title,

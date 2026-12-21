@@ -30,7 +30,7 @@ Utilities: `bg-positive-soft`, `bg-positive`, `text-positive-ink`, and so on. Te
 
 ## Type
 
-Figtree (`@fontsource-variable/figtree`), one family. Amounts use tabular figures (`tabular-nums`), not a monospace font.
+Figtree (`@fontsource-variable/figtree`), one family. Amounts use tabular figures, not a monospace font, through `currencyClass` or `<Currency>`, which also blur them while amounts are hidden.
 
 | Role | Size / weight |
 | --- | --- |

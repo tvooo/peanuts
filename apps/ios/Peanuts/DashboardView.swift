@@ -45,6 +45,7 @@ struct DashboardView: View {
                     Text(formatCurrency(total(open)))
                         .font(.pnPageTitle)
                         .monospacedDigit()
+                        .blurredWhenHidden(radius: 8)
                         .foregroundStyle(total(open) < 0 ? Color.pnNegativeInk : Color.pnInk)
                 }
                 .padding(.vertical, 4)
@@ -164,6 +165,7 @@ struct DashboardView: View {
             Spacer()
             Text(formatCurrency(cents))
                 .monospacedDigit()
+                .blurredWhenHidden()
                 .foregroundStyle(tone ?? (cents < 0 ? Color.pnNegativeInk : Color.pnInk))
         }
         .font(.pnBody)
@@ -177,6 +179,7 @@ struct DashboardView: View {
                 Text("\(formatCurrency(progress.current)) of \(formatCurrency(progress.target))")
                     .font(.pnMeta)
                     .monospacedDigit()
+                    .blurredWhenHidden()
                     .foregroundStyle(Color.pnInkMuted)
             }
             HStack(spacing: 10) {
@@ -201,7 +204,7 @@ struct DashboardView: View {
             }
             Spacer()
             if let amount {
-                Text(formatCurrency(amount)).font(.pnBody).monospacedDigit().foregroundStyle(Color.pnNegativeInk)
+                Text(formatCurrency(amount)).font(.pnBody).monospacedDigit().blurredWhenHidden().foregroundStyle(Color.pnNegativeInk)
             }
         }
     }
