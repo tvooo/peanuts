@@ -44,6 +44,7 @@ struct BudgetView: View {
                         Text(formatCurrency(section.envelopes.reduce(0) { $0 + (figures[$1.id]?.available ?? 0) }))
                             .font(.system(size: 14, weight: .semibold))
                             .monospacedDigit()
+                            .blurredWhenHidden()
                             .foregroundStyle(Color.pnInkMuted)
                             .padding(.horizontal, 8)
                     }
@@ -234,6 +235,7 @@ private struct ToBeBudgeted: View {
                 Text(formatCurrency(available))
                     .font(.system(size: 18, weight: .semibold))
                     .monospacedDigit()
+                    .blurredWhenHidden()
                     .foregroundStyle(available < 0 ? Color.pnNegativeInk : available > 0 ? Color.pnPositiveInk : Color.pnInk)
             }
         }
@@ -261,7 +263,7 @@ private struct ToBeBudgeted: View {
         HStack {
             Text(label).foregroundStyle(Color.pnInkMuted)
             Spacer()
-            Text(value).monospacedDigit().foregroundStyle(tone)
+            Text(value).monospacedDigit().blurredWhenHidden().foregroundStyle(tone)
         }
     }
 }

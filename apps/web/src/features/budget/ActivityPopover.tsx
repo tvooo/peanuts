@@ -67,7 +67,7 @@ export const ActivityPopover = observer(function ActivityPopover({
                     <td className="px-3 py-1.5 truncate max-w-[100px] text-ink-muted">
                       {item.note}
                     </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">
+                    <td className="px-3 py-1.5 text-right amount tabular-nums whitespace-nowrap">
                       {formatCurrency(item.amount)}
                     </td>
                   </tr>

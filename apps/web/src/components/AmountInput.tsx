@@ -44,7 +44,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
         inputMode="decimal"
         autoComplete="off"
         placeholder="0,00"
-        className={cn(fieldClass, "text-right tabular-nums", className)}
+        className={cn(fieldClass, "text-right amount tabular-nums", className)}
         value={text ?? display}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setText(e.target.value)}

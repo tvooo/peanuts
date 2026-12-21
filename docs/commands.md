@@ -6,6 +6,14 @@ Everything the user can do to rows is a command (`apps/web/src/app/commands.tsx`
 - **Context menu** of the account table: right-clicking a selected row acts on the selection, any other row on just that row, empty space on the selection. In the budget, right-clicking an envelope or a group acts on it.
 - **Shortcuts**, ignored while typing in a field, a menu or a dialog. Without a selection, row commands act on the focused row.
 
+## Anywhere in a ledger
+
+| Keys | Command |
+| --- | --- |
+| ⇧H | Hide or show amounts |
+
+Hidden amounts are blurred, and kept hidden on this device until shown again. The eye in the sidebar's footer does the same.
+
 ## Account page
 
 | Keys | Command |

@@ -110,6 +110,7 @@ struct AmountField: View {
             Text(sign + formatCurrency(cents))
                 .font(.system(size: 44, weight: .semibold))
                 .monospacedDigit()
+                .blurredWhenHidden(radius: focused ? 0 : 12)
                 .foregroundStyle(cents == 0 ? Color.pnInkFaint : tone)
                 .contentTransition(.numericText())
                 .animation(.snappy, value: cents)

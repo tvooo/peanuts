@@ -59,6 +59,7 @@ struct AccountsView: View {
                 Text(formatCurrency(balance))
                     .font(.pnMeta)
                     .monospacedDigit()
+                    .blurredWhenHidden()
                     .foregroundStyle(balance < 0 ? Color.pnNegativeInk : Color.pnInk)
             }
         }
@@ -211,6 +212,7 @@ struct RegisterView: View {
             Text(formatCurrency(cents))
                 .font(.system(size: 18, weight: .semibold))
                 .monospacedDigit()
+                .blurredWhenHidden()
                 .foregroundStyle(cents < 0 ? Color.pnNegativeInk : Color.pnInk)
         }
     }

@@ -39,6 +39,25 @@ extension Font {
     static let pnMeta = Font.system(size: 13)
 }
 
+extension EnvironmentValues {
+    /// Blurs amounts, for when someone can see the screen. Kept on this iPhone.
+    @Entry var hidesAmounts = false
+}
+
+extension View {
+    /// Blurred while amounts are hidden; the radius suits the text's size.
+    func blurredWhenHidden(radius: CGFloat = 5) -> some View { modifier(HiddenAmount(radius: radius)) }
+}
+
+private struct HiddenAmount: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.hidesAmounts) private var hidden
+
+    func body(content: Content) -> some View {
+        content.blur(radius: hidden ? radius : 0).animation(.snappy, value: hidden)
+    }
+}
+
 /// An amount as the web formats it, in tabular figures. Zero is faint; `inflow` colours what comes in.
 struct Amount: View {
     let cents: Int
@@ -48,6 +67,7 @@ struct Amount: View {
     var body: some View {
         Text(formatCurrency(cents))
             .monospacedDigit()
+            .blurredWhenHidden()
             .foregroundStyle(faint || cents == 0 ? Color.pnInkFaint : inflow && cents > 0 ? Color.pnPositiveInk : Color.pnInk)
     }
 }
@@ -60,6 +80,7 @@ struct AvailableChip: View {
         Text(formatCurrency(cents))
             .font(.system(size: 14, weight: .semibold))
             .monospacedDigit()
+            .blurredWhenHidden()
             .foregroundStyle(cents < 0 ? Color.pnNegativeInk : cents == 0 ? Color.pnInkFaint : Color.pnInk)
             .padding(.horizontal, 8)
             .padding(.vertical, 2)

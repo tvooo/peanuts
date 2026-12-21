@@ -18,6 +18,7 @@ struct LedgerView: View {
     @State private var moving: MovePrefill?
     @State private var creating: NewBudgetRequest?
     @State private var done: Done?
+    @AppStorage("hideAmounts") private var hideAmounts = false
 
     enum Page { case dashboard, budget, accounts }
 
@@ -77,6 +78,7 @@ struct LedgerView: View {
             QuickActions.shared.addRequested = false
             entry = .add(AddPrefill())
         }
+        .environment(\.hidesAmounts, hideAmounts)
     }
 
     private func tabs(_ model: LedgerModel, _ writable: Bool) -> some View {
@@ -144,6 +146,11 @@ struct LedgerView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Switch Ledger", systemImage: "books.vertical") { switching = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(hideAmounts ? "Show Amounts" : "Hide Amounts", systemImage: hideAmounts ? "eye.slash" : "eye") {
+                        hideAmounts.toggle()
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { settings = true }

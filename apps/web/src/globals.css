@@ -54,3 +54,13 @@
     @apply bg-ground font-sans text-ink antialiased;
   }
 }
+
+/* Hidden amounts (app/hideAmounts.ts): only the figures blur, not chips or field borders. A field
+   shows its amount while it's being edited. */
+[data-hide-amounts] .amount:not(:focus) {
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 0.5em currentColor;
+}
+[data-hide-amounts] text.amount {
+  filter: blur(4px);
+}
