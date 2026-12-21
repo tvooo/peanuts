@@ -1,12 +1,26 @@
-import { action, computed, observable } from "mobx";
+import { derivedId } from "@peanuts/sync";
+import { computed, observable } from "mobx";
 import type { Balance } from "@/utils/types";
+import { type Fields, flag, link, orderKey, type Read, text } from "./fields";
 import type { Goal } from "./Goal";
-import type { Ledger } from "./Ledger";
 import { Model } from "./Model";
 
+/** The inflow envelope, "To Be Budgeted" */
+export const INFLOW_ID = derivedId("b", "inflow");
+
+/** An envelope */
 export class Budget extends Model {
+  static readonly defaults: Fields = {
+    name: "",
+    group: null,
+    order: null,
+    note: "",
+    archived: false,
+    favorite: false,
+  };
+
   @observable
-  accessor name: string = "Some budget";
+  accessor name: string = "";
 
   @observable
   accessor isArchived: boolean = false;
@@ -19,94 +33,128 @@ export class Budget extends Model {
   @observable
   accessor budgetCategory: BudgetCategory | null = null;
 
+  /** Within the group */
+  @observable
+  accessor order: string | null = null;
+
   @observable
   accessor note: string = "";
 
-  isToBeBudgeted: boolean = false;
+  private groupId: string | null = null;
 
-  @action
-  setName(name: string) {
-    this.name = name;
-    this.notifyChange();
+  get prefix() {
+    return "b";
   }
 
-  @action
-  setIsArchived(archived: boolean) {
-    this.isArchived = archived;
-    this.notifyChange();
+  get defaults() {
+    return Budget.defaults;
   }
 
-  @action
-  setIsFavorited(value: boolean) {
-    this.isFavorited = value;
-    this.notifyChange();
+  get isToBeBudgeted(): boolean {
+    return this.id === INFLOW_ID;
   }
 
-  @action
-  setNote(note: string) {
-    this.note = note;
-    this.notifyChange();
-  }
-
-  @action
-  setBudgetCategory(category: BudgetCategory | null) {
-    this.budgetCategory = category;
-    this.notifyChange();
-  }
-
-  static fromJSON(json: any, ledger: Ledger): Budget {
-    const budget = new Budget({ id: json.id, ledger });
-    budget.name = json.name;
-    budget.budgetCategory = ledger.getBudgetCategoryByIdFast(json.budget_category_id) || null;
-    budget.isToBeBudgeted = json.is_to_be_budgeted;
-    budget.isArchived = json.is_archived ?? false;
-    budget.isFavorited = json.is_favorited ?? false;
-    budget.note = json.note ?? "";
-    return budget;
-  }
-
-  toJSON() {
+  toFields(): Fields {
     return {
-      id: this.id,
       name: this.name,
-      budget_category_id: this.budgetCategory?.id || null,
-      is_to_be_budgeted: this.isToBeBudgeted,
-      is_archived: this.isArchived,
-      is_favorited: this.isFavorited,
+      group: this.budgetCategory?.id ?? null,
+      order: this.order,
       note: this.note,
+      archived: this.isArchived,
+      favorite: this.isFavorited,
     };
+  }
+
+  load(read: Read) {
+    this.name = text(read("name"));
+    this.groupId = link(read("group"), "g");
+    this.order = orderKey(read("order"));
+    this.note = text(read("note"));
+    this.isArchived = flag(read("archived"));
+    this.isFavorited = flag(read("favorite"));
+  }
+
+  resolve() {
+    this.budgetCategory = this.ledger.getBudgetCategoryByID(this.groupId);
+  }
+
+  setName(name: string) {
+    this.change((b) => {
+      b.name = name;
+    });
+  }
+
+  setIsArchived(archived: boolean) {
+    this.change((b) => {
+      b.isArchived = archived;
+    });
+  }
+
+  setIsFavorited(value: boolean) {
+    this.change((b) => {
+      b.isFavorited = value;
+    });
+  }
+
+  setNote(note: string) {
+    this.change((b) => {
+      b.note = note;
+    });
+  }
+
+  setBudgetCategory(category: BudgetCategory | null) {
+    if (category === this.budgetCategory) return;
+    this.ledger.moveBudget(this, { lastIn: category });
   }
 
   get currentBalance(): Balance {
     return this.balance;
   }
 
+  /** The newest goal that isn't archived: devices may have added one each */
   @computed
   get goal(): Goal | null {
-    return this.ledger.goals.find((g) => g.budget?.id === this.id && !g.isArchived) || null;
+    let goal: Goal | null = null;
+    for (const g of this.ledger.goals) {
+      if (g.budget !== this || g.isArchived) continue;
+      const created = g.created ?? 0;
+      const best = goal?.created ?? 0;
+      if (!goal || created > best || (created === best && g.id > goal.id)) goal = g;
+    }
+    return goal;
   }
 }
 
+/** An envelope group */
 export class BudgetCategory extends Model {
+  static readonly defaults: Fields = { name: "", order: null };
+
   @observable
-  accessor name: string = "Unnamed budget category";
+  accessor name: string = "";
 
-  @action
+  @observable
+  accessor order: string | null = null;
+
+  get prefix() {
+    return "g";
+  }
+
+  get defaults() {
+    return BudgetCategory.defaults;
+  }
+
+  toFields(): Fields {
+    return { name: this.name, order: this.order };
+  }
+
+  load(read: Read) {
+    this.name = text(read("name"));
+    this.order = orderKey(read("order"));
+  }
+
   setName(name: string) {
-    this.name = name;
-    this.notifyChange();
-  }
-
-  static fromJSON(json: any, ledger: Ledger): BudgetCategory {
-    const budgetCategory = new BudgetCategory({ id: json.id, ledger });
-    budgetCategory.name = json.name;
-    return budgetCategory;
-  }
-
-  toJSON() {
-    return {
-      id: this.id,
-      name: this.name,
-    };
+    this.change((c) => {
+      c.name = name;
+    });
   }
 }

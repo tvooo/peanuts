@@ -1,12 +1,12 @@
-import { runInAction } from "mobx";
+import { derivedId } from "@peanuts/sync";
 import type { Account } from "@/models/Account";
-import type { Ledger } from "@/models/Ledger";
+import type { Entry, Ledger } from "@/models/Ledger";
 import type { Payee } from "@/models/Payee";
 import { Transaction, TransactionPosting } from "@/models/Transaction";
 import { Transfer } from "@/models/Transfer";
+import { addPayee } from "./newEntries";
 
-/** A row of an account the user can act on */
-export type Entry = Transaction | Transfer;
+export type { Entry };
 
 type Status = "open" | "cleared";
 
@@ -16,10 +16,16 @@ export function statusInAccount(entry: Entry, account: Account): Status {
   return entry.toAccount?.id === account.id ? entry.toStatus : entry.fromStatus;
 }
 
-function setStatusInAccount(entry: Entry, account: Account, status: Status) {
-  if (entry instanceof Transaction) entry.status = status;
-  else if (entry.toAccount?.id === account.id) entry.toStatus = status;
-  else entry.fromStatus = status;
+function setStatusInAccount(ledger: Ledger, entry: Entry, account: Account, status: Status) {
+  if (entry instanceof Transaction)
+    ledger.change(entry, (t) => {
+      t.status = status;
+    });
+  else
+    ledger.change(entry, (t) => {
+      if (t.toAccount?.id === account.id) t.toStatus = status;
+      else t.fromStatus = status;
+    });
 }
 
 /** "transaction", "transfer" or "3 entries" */
@@ -30,24 +36,12 @@ export function describeEntries(entries: Entry[]): string {
 
 /** Deletes entries; returns a function that restores them */
 export function deleteEntries(ledger: Ledger, entries: Entry[]): () => void {
-  runInAction(() => {
-    for (const entry of entries) {
-      if (entry instanceof Transaction) ledger.deleteTransaction(entry);
-      else ledger.deleteTransfer(entry);
-    }
+  ledger.act(() => {
+    for (const entry of entries) ledger.remove(entry);
   });
   return () =>
-    runInAction(() => {
-      // Deleting leaves an entry intact, postings included: putting it back restores it
-      for (const entry of entries) {
-        if (entry instanceof Transaction) {
-          ledger.transactions.push(entry);
-          ledger.transactionPostings.push(...entry.postings);
-        } else {
-          ledger.transfers.push(entry);
-        }
-      }
-      ledger.incrementVersion();
+    ledger.act(() => {
+      for (const entry of entries) ledger.restore(entry);
     });
 }
 
@@ -60,11 +54,10 @@ export function setCleared(
 ): () => void {
   const before = entries.map((entry) => statusInAccount(entry, account));
   const apply = (status: (index: number) => Status) =>
-    runInAction(() => {
+    ledger.act(() => {
       entries.forEach((entry, i) => {
-        setStatusInAccount(entry, account, status(i));
+        setStatusInAccount(ledger, entry, account, status(i));
       });
-      ledger.incrementVersion();
     });
   apply(() => (cleared ? "cleared" : "open"));
   return () => apply((i) => before[i]!);
@@ -73,6 +66,7 @@ export function setCleared(
 /**
  * Replaces a transaction in `account` with a transfer to or from `other`, keeping the
  * date, note, status and import link. Returns the transfer and a function that undoes it.
+ * Devices converting the same transaction make one transfer.
  */
 export function transactionToTransfer(
   ledger: Ledger,
@@ -80,8 +74,8 @@ export function transactionToTransfer(
   transaction: Transaction,
   other: Account
 ): { transfer: Transfer; undo: () => void } {
-  return runInAction(() => {
-    const transfer = new Transfer({ ledger, id: null });
+  return ledger.act(() => {
+    const transfer = new Transfer({ ledger, id: derivedId("x", `convert|${transaction.id}`) });
     const outgoing = transaction.amount < 0;
     transfer.date = transaction.date;
     transfer.amount = Math.abs(transaction.amount);
@@ -96,13 +90,13 @@ export function transactionToTransfer(
     }
     if (outgoing) transfer.fromStatus = transaction.status;
     else transfer.toStatus = transaction.status;
-    ledger.transfers.push(transfer);
-
-    const restore = deleteEntries(ledger, [transaction]);
-    const undo = () => {
-      deleteEntries(ledger, [transfer]);
-      restore();
-    };
+    ledger.add(transfer);
+    ledger.remove(transaction);
+    const undo = () =>
+      ledger.act(() => {
+        ledger.remove(transfer);
+        ledger.restore(transaction);
+      });
     return { transfer, undo };
   });
 }
@@ -110,7 +104,8 @@ export function transactionToTransfer(
 /**
  * Replaces a transfer with a transaction in `account`, keeping that side's status and import
  * link. With a payee, the transaction gets it, and the payee's last category unless the transfer
- * had one. In a tracking account the transaction gets no category.
+ * had one. In a tracking account the transaction gets no category. Devices converting the same
+ * transfer make one transaction.
  */
 export function transferToTransaction(
   ledger: Ledger,
@@ -118,7 +113,8 @@ export function transferToTransaction(
   transfer: Transfer,
   payee: Payee | null = null
 ): Transaction {
-  return runInAction(() => {
+  return ledger.act(() => {
+    payee = addPayee(ledger, payee);
     const outgoing = transfer.fromAccount?.id === account.id;
     const posting = new TransactionPosting({ ledger, id: null });
     posting.note = transfer.note;
@@ -128,17 +124,15 @@ export function transferToTransaction(
         : (transfer.budget ?? (payee && ledger.getLastBudgetForPayee(payee.id)) ?? null);
     posting.amount = outgoing ? -Math.abs(transfer.amount) : Math.abs(transfer.amount);
 
-    const transaction = new Transaction({ ledger, id: null });
+    const transaction = new Transaction({ ledger, id: derivedId("t", `convert|${transfer.id}`) });
     transaction.account = account;
     transaction.payee = payee;
     transaction.date = transfer.date;
     transaction.importId = transfer.importIdFor(account);
     transaction.status = outgoing ? transfer.fromStatus : transfer.toStatus;
-    transaction.postings.push(posting);
-
-    ledger.transactionPostings.push(posting);
-    ledger.transactions.push(transaction);
-    ledger.deleteTransfer(transfer);
+    transaction.postings = [posting];
+    ledger.add(transaction);
+    ledger.remove(transfer);
     return transaction;
   });
 }

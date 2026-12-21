@@ -10,6 +10,14 @@ Writes three made-up ledgers to `samples/`: `solo` (one person, 2024–2026), `h
 npx tsx scripts/sample-ledgers.ts
 ```
 
+## iOS crypto fixture (ios-crypto-fixture.ts)
+
+Writes `apps/ios/PeanutsCore/Tests/PeanutsCoreTests/crypto.json`: identities, keys, wraps, sealed cells, a recovery and an enrollment made by `packages/sync`, for the Swift core's tests to open. Keys are random on every run.
+
+```bash
+node --import tsx scripts/ios-crypto-fixture.ts
+```
+
 ## Migration Scripts
 
 ### Payee Migration (migrate-payee-to-transaction.ts)

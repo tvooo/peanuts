@@ -1,26 +1,31 @@
 import {
   Archive,
+  ArrowLeftRight,
   BarChart3,
   CalendarSync,
   ChartSpline,
   ChevronDown,
   LayoutDashboard,
   type LucideIcon,
-  PiggyBank,
+  Pencil,
   Plus,
-  Save,
   Users,
   Wallet,
 } from "lucide-react";
 import { observer } from "mobx-react-lite";
-import { useState } from "react";
-import { NavLink } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink } from "react-router";
+import { useCommands } from "@/app/commands";
 import { CreateAccountModal } from "@/components/CreateAccountModal";
 import { Currency } from "@/components/Currency";
+import { cellInputClass } from "@/components/fields";
+import { PeanutLogo } from "@/components/PeanutLogo";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { SyncStatus } from "@/features/sync/SyncStatus";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
+import type { Ledger } from "@/models/Ledger";
 import { useLedger } from "@/utils/useLedger";
 
 export const navItems = [
@@ -40,7 +45,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
   );
 
 export const Sidebar = observer(function Sidebar() {
-  const { ledger, saveLedger } = useLedger();
+  const { ledger } = useLedger();
   const [createType, setCreateType] = useState<AccountType | null>(null);
   const accounts = ledger?.accounts ?? [];
   const open = (type: AccountType) => accounts.filter((a) => !a.archived && a.type === type);
@@ -49,23 +54,19 @@ export const Sidebar = observer(function Sidebar() {
   return (
     <aside className="flex h-screen w-60 shrink-0 flex-col">
       <div className="flex h-16 shrink-0 items-center gap-2 px-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-positive-soft text-positive-ink">
-          <PiggyBank size={18} />
-        </div>
-        <strong className="truncate text-sm">{ledger?.name}</strong>
+        <PeanutLogo size={32} />
+        {ledger && <LedgerName ledger={ledger} />}
         <Button
-          onClick={saveLedger}
-          disabled={!ledger?.isDirty}
+          asChild
           size="icon-sm"
           variant="ghost"
-          className="relative ml-auto"
-          title="Save (⌘S)"
-          aria-label="Save"
+          className="ml-auto"
+          title="All ledgers"
+          aria-label="All ledgers"
         >
-          <Save size={16} />
-          {ledger?.isDirty && (
-            <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-issue" />
-          )}
+          <Link to="/">
+            <ArrowLeftRight size={16} />
+          </Link>
         </Button>
       </div>
 
@@ -96,6 +97,10 @@ export const Sidebar = observer(function Sidebar() {
           <AccountGroup title="Archived" icon={Archive} accounts={archived} defaultOpen={false} />
         )}
       </nav>
+
+      <div className="flex shrink-0 px-2 pb-3">
+        <SyncStatus />
+      </div>
 
       <CreateAccountModal
         open={createType !== null}
@@ -179,5 +184,67 @@ const AccountGroup = observer(function AccountGroup({
         ))}
       </CollapsibleContent>
     </Collapsible>
+  );
+});
+
+/** The ledger's name, renamed in place */
+const LedgerName = observer(function LedgerName({ ledger }: { ledger: Ledger }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const editing = draft !== null;
+
+  useEffect(() => {
+    if (editing) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [editing]);
+
+  useCommands(
+    ledger.readOnly
+      ? []
+      : [
+          {
+            id: "rename-ledger",
+            label: "Rename ledger",
+            group: "edit",
+            icon: Pencil,
+            run: () => setDraft(ledger.name),
+          },
+        ]
+  );
+
+  const commit = () => {
+    const name = draft?.trim();
+    if (name && name !== ledger.name) ledger.setName(name);
+    setDraft(null);
+  };
+
+  if (editing)
+    return (
+      <input
+        ref={input}
+        aria-label="Ledger name"
+        className={cn(cellInputClass, "-ml-2 min-w-0 flex-1 font-semibold")}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") setDraft(null);
+        }}
+      />
+    );
+
+  return (
+    <button
+      type="button"
+      title={ledger.readOnly ? undefined : "Rename"}
+      disabled={ledger.readOnly}
+      onClick={() => setDraft(ledger.name)}
+      className="min-w-0 truncate text-left text-sm font-semibold enabled:hover:underline"
+    >
+      {ledger.name || "Untitled"}
+    </button>
   );
 });

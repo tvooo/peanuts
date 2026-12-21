@@ -35,8 +35,13 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# server
+/server/bin/
+/server/dev.db*
+
 # local working files
 .claude/worktrees/
 anon-budget.json
+apps/ios/PeanutsCore/Tests/PeanutsCoreTests/golden/anon.json
 SECURITY_ANALYSIS.md
 .vscode/

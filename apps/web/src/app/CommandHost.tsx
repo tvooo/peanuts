@@ -1,4 +1,4 @@
-import { Landmark, Save, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, Landmark, Undo2, X } from "lucide-react";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -33,9 +33,9 @@ const GROUP_LABELS: Record<Group, string> = {
   app: "App",
 };
 
-/** Commands of the whole app: undo, save, navigation */
+/** Commands of the whole app: undo, navigation */
 function useAppCommands(): Command[] {
-  const { ledger, saveLedger } = useLedger();
+  const { ledger } = useLedger();
   const navigate = useNavigate();
   const commands: Command[] = [];
   if (currentToast.get()?.undo) {
@@ -50,13 +50,11 @@ function useAppCommands(): Command[] {
   }
   if (!ledger) return commands;
   commands.push({
-    id: "save",
-    label: "Save",
-    group: "app",
-    icon: Save,
-    keys: ["mod+s"],
-    inFields: true,
-    run: () => void saveLedger(),
+    id: "go-ledgers",
+    label: "All ledgers",
+    group: "go",
+    icon: ArrowLeftRight,
+    run: () => navigate("/"),
   });
   for (const item of navItems) {
     commands.push({

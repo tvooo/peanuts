@@ -1,7 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { RRule } from "rrule";
 import { Currency } from "@/components/Currency";
 import { Figure, PageHeader, PageToolbar, toolbarFieldClass } from "@/components/Page";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -36,35 +35,10 @@ export const RecurringTransactionsPage = observer(() => {
     return null;
   }
 
-  // Calculate monthly equivalent for each template
-  const calculateMonthlyAmount = (template: any): number => {
-    try {
-      const rule = template.rrule;
-      const freq = rule.options.freq;
-      const interval = rule.options.interval || 1;
-
-      switch (freq) {
-        case RRule.DAILY:
-          return template.amount * 30;
-        case RRule.WEEKLY:
-          return (template.amount * 4) / interval;
-        case RRule.MONTHLY:
-          return template.amount;
-        case RRule.YEARLY:
-          return template.amount / 12;
-        default:
-          return template.amount;
-      }
-    } catch (e) {
-      console.error("Error calculating monthly amount:", e);
-      return template.amount;
-    }
-  };
-
   // Calculate totals
   const monthlyTotal = Math.abs(
     ledger.recurringTemplates.reduce((sum, template) => {
-      return sum + calculateMonthlyAmount(template);
+      return sum + template.monthlyAmount;
     }, 0)
   );
 

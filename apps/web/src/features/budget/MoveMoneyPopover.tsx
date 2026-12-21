@@ -92,7 +92,12 @@ export const MoveMoneyPopover = observer(function MoveMoneyPopover({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <button type="button" className="w-full text-left" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          data-move-money
+          className="w-full text-left"
+          onClick={(e) => e.stopPropagation()}
+        >
           <AmountCell amount={availableAmount} highlightNegativeAmount chip />
         </button>
       </PopoverTrigger>

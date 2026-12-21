@@ -1,5 +1,4 @@
 import { Plus } from "lucide-react";
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { Field } from "@/components/Field";
@@ -43,11 +42,9 @@ export const PayeeModal = observer(function PayeeModal({
     if (payee) {
       payee.setName(trimmed);
     } else {
-      runInAction(() => {
-        const newPayee = new Payee({ ledger: ledger!, id: null });
-        newPayee.name = trimmed;
-        ledger!.payees.push(newPayee);
-      });
+      const newPayee = new Payee({ ledger: ledger!, id: null });
+      newPayee.name = trimmed;
+      ledger!.addPayee(newPayee);
     }
     onOpenChange(false);
   };

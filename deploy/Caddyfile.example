@@ -1,0 +1,26 @@
+peanuts.example.com {
+	@api path /sync /spaces /codes /events /pair
+	handle @api {
+		reverse_proxy 127.0.0.1:8091 {
+			flush_interval -1
+		}
+	}
+
+	# Web app. 404 until the directory exists.
+	handle /assets/* {
+		root * /var/www/peanuts-sync
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		encode
+		file_server
+	}
+	handle {
+		root * /var/www/peanuts-sync
+		header Cache-Control no-cache
+		# For the iOS app's associated domain
+		header /.well-known/apple-app-site-association Content-Type application/json
+		encode
+		try_files {path} /index.html
+		file_server
+	}
+}

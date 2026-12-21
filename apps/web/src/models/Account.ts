@@ -1,11 +1,15 @@
 import { computed, observable } from "mobx";
 import type { Balance } from "@/utils/types";
-import type { Ledger } from "./Ledger";
+import { type Fields, flag, oneOf, orderKey, type Read, text } from "./fields";
 import { Model } from "./Model";
 
+const TYPES = ["budget", "tracking"] as const;
+
 export class Account extends Model {
+  static readonly defaults: Fields = { name: "", type: "budget", archived: false, order: null };
+
   @observable
-  accessor name: string = "My account";
+  accessor name: string = "";
 
   @observable
   accessor type: "budget" | "tracking" = "budget";
@@ -13,30 +17,30 @@ export class Account extends Model {
   @observable
   accessor archived: boolean = false;
 
-  static fromJSON(json: any, ledger: Ledger): Account {
-    const account = new Account({ id: json.id, ledger });
-    account.name = json.name;
-    account.type = json.type || "budget";
-    account.archived = json.archived || false;
-    return account;
+  @observable
+  accessor order: string | null = null;
+
+  get prefix() {
+    return "a";
   }
 
-  toJSON() {
-    return {
-      id: this.id,
-      name: this.name,
-      type: this.type,
-      archived: this.archived,
-    };
+  get defaults() {
+    return Account.defaults;
   }
 
-  toString() {
-    return `2020-01-01 open ${this.name} ${this.balance}`;
+  toFields(): Fields {
+    return { name: this.name, type: this.type, archived: this.archived, order: this.order };
+  }
+
+  load(read: Read) {
+    this.name = text(read("name"));
+    this.type = oneOf(read("type"), TYPES, "budget");
+    this.archived = flag(read("archived"));
+    this.order = orderKey(read("order"));
   }
 
   @computed
   get balance(): Balance {
-    if (!this.ledger) return 0;
     return this.ledger.getAccountBalance(this);
   }
 
@@ -47,7 +51,6 @@ export class Account extends Model {
 
   @computed
   get clearedBalance(): Balance {
-    if (!this.ledger) return 0;
     return this.ledger.getClearedAccountBalance(this);
   }
 
@@ -58,7 +61,6 @@ export class Account extends Model {
 
   @computed
   get uncategorizedTransactionCount(): number {
-    if (!this.ledger) return 0;
     return this.ledger.transactions.filter(
       (t) => t.account === this && t.hasMissingCategory && !t.isBlank
     ).length;

@@ -1,14 +1,18 @@
-import { get, set } from "idb-keyval";
-import { reaction } from "mobx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router";
 import { CommandHost } from "@/app/CommandHost";
 import { CommandRegistry } from "@/app/commands";
+import { type Device, lastLedger, openDevice, saveSnapshotWhenHidden } from "@/app/device";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
+import type { PageLinks } from "@/app/sync";
+import { notify } from "@/app/toast";
+import { Loading } from "@/components/Loading";
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useRecurringTransactions } from "@/hooks/useRecurringTransactions";
+import { SyncDialogs } from "@/features/sync/SyncDialogs";
+import { toPlainDate } from "@/models/fields";
 import { Ledger } from "@/models/Ledger";
-import { processRecurringTemplates } from "@/utils/recurringTransactions";
+import { ledgersIn } from "@/models/session";
 import { LedgerContext } from "@/utils/useLedger";
 import { AccountPage } from "./pages/AccountPage";
 import BudgetPage from "./pages/BudgetPage";
@@ -19,16 +23,8 @@ import { PayeesPage } from "./pages/PayeesPage";
 import { RecurringTransactionsPage } from "./pages/RecurringTransactionsPage";
 import { ReportsPage } from "./pages/ReportsPage";
 
-export interface RecentFile {
-  fileHandle: FileSystemFileHandle;
-  ledgerName: string;
-}
-
 // Component that uses the ledger context - must be inside the provider
 function AppContent() {
-  // Process recurring transactions (midnight check + on load)
-  useRecurringTransactions();
-
   return (
     <TooltipProvider>
       <HashRouter>
@@ -52,161 +48,134 @@ function AppContent() {
   );
 }
 
-export default function App() {
-  const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null);
+/** Resolves once the browser has painted, so that a loading indicator shows before work */
+const painted = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+
+export default function App({ links }: { links: PageLinks }) {
+  const [device, setDevice] = useState<Device | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
-  const changeCountRef = useRef(0);
-  const autoSaveIntervalRef = useRef<number | null>(null);
+  const [loading, setLoading] = useState<string | null>("Loading…");
+  const [problem, setProblem] = useState<string | null>(null);
+  const ledgerRef = useRef<Ledger | null>(null);
+  const tasks = useRef(0);
 
-  // Save function that writes to file and marks ledger as clean
-  const saveLedger = useCallback(async () => {
-    if (!ledger || !fileHandle) return;
-    const writableStream = await fileHandle.createWritable();
-    await writableStream.write(JSON.stringify(ledger.toJSON(), null, 2));
-    await writableStream.close();
-    ledger.markClean();
-    changeCountRef.current = 0;
-    console.log("Ledger saved");
-  }, [ledger, fileHandle]);
-
-  // Set up change detection and auto-save when ledger loads
-  useEffect(() => {
-    if (!ledger || !fileHandle) return;
-
-    // Mark clean after initial load
-    ledger.markClean();
-
-    // Set up MobX reaction for change detection using version counter
-    // This is O(1) instead of O(n) JSON serialization
-    let debounceTimeout: number | null = null;
-    const dispose = reaction(
-      () => ledger._version,
-      () => {
-        // Clear previous debounce
-        if (debounceTimeout) clearTimeout(debounceTimeout);
-
-        debounceTimeout = window.setTimeout(() => {
-          debounceTimeout = null;
-          if (!ledger.isDirty) {
-            ledger.markDirty();
-          }
-          changeCountRef.current++;
-
-          // Auto-save after 5 changes
-          if (changeCountRef.current >= 5) {
-            saveLedger();
-          }
-        }, 500);
-      }
-    );
-
-    // Warn before leaving with unsaved changes, including ones still being debounced
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (ledger.isDirty || debounceTimeout) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-
-    // Set up 60-second interval for auto-save
-    autoSaveIntervalRef.current = window.setInterval(() => {
-      if (ledger.isDirty) {
-        saveLedger();
-      }
-    }, 60000);
-
-    // Materialize recurring transactions. This runs AFTER the reaction above is
-    // established (and after markClean) so that any transactions it generates
-    // bump the version, mark the ledger dirty, and get persisted by auto-save.
-    processRecurringTemplates(ledger);
-
-    return () => {
-      dispose();
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      if (debounceTimeout) clearTimeout(debounceTimeout);
-      if (autoSaveIntervalRef.current) clearInterval(autoSaveIntervalRef.current);
-    };
-  }, [ledger, fileHandle, saveLedger]);
-
-  useEffect(() => {
-    async function doit() {
-      if (!fileHandle) {
-        return;
-      }
-
-      const file = await fileHandle.getFile();
-
-      if (file.name.endsWith("json") || file.name.endsWith("pbj")) {
-        console.log("JSON file detected");
-        const l = await Ledger.fromJSON(await file.text());
-        // l.name = "Tim's budget";
-        l.fileName = fileHandle.name;
-        setLedger(l);
-
-        // Update recent files with ledger name
-        const recentFiles: RecentFile[] = (await get(`peanuts:recentFileHandles`)) || [];
-        const updated = recentFiles.map((rf) =>
-          rf.fileHandle.name === fileHandle.name ? { ...rf, ledgerName: l.name } : rf
-        );
-        await set(`peanuts:recentFileHandles`, updated);
-
-        return;
-      }
+  const busy = useCallback(async <T,>(what: string, task: () => Promise<T>) => {
+    tasks.current++;
+    setLoading(what);
+    await painted();
+    try {
+      return await task();
+    } finally {
+      if (--tasks.current === 0) setLoading(null);
     }
-    doit();
-  }, [fileHandle]);
+  }, []);
+
+  const show = useCallback((device: Device, space: string) => {
+    const shown = new Ledger(device.client, space, {
+      me: device.me.fingerprint,
+      onError: (error) => {
+        console.error(error);
+        notify("A change couldn't be saved");
+      },
+    });
+    ledgerRef.current?.dispose();
+    ledgerRef.current = shown;
+    lastLedger.set(space);
+    setLedger(shown);
+  }, []);
+
+  const openLedger = useCallback(
+    (space: string) =>
+      busy("Opening ledger…", async () => {
+        if (device) show(device, space);
+      }),
+    [busy, device, show]
+  );
+
+  // Opens storage, and the ledger this tab showed last
+  useEffect(() => {
+    let cancelled = false;
+    let opened: Device | null = null;
+    (async () => {
+      try {
+        const device = await openDevice(
+          () =>
+            setProblem(
+              "Another tab updated Peanuts, or the browser closed its storage. Reload to go on."
+            ),
+          links
+        );
+        if (cancelled) return device.close();
+        opened = device;
+        const last = lastLedger.get();
+        if (last && ledgersIn(device.client.replica).some((l) => l.space === last)) {
+          setLoading("Opening ledger…");
+          await painted();
+          if (cancelled) return;
+          show(device, last);
+        }
+        setDevice(device);
+        setLoading(null);
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) setProblem("Peanuts couldn't open its storage in this browser.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+      ledgerRef.current?.dispose();
+      ledgerRef.current = null;
+      opened?.close();
+    };
+  }, [show, links]);
+
+  useEffect(() => {
+    if (!device) return;
+    void device.sync.start();
+    // Access to the shown ledger was lost (docs/sync.md §5)
+    const stopWatching = device.client.replica.subscribe((change) => {
+      const shown = ledgerRef.current;
+      if (!shown || !change.dropped.includes(shown.space)) return;
+      shown.dispose();
+      ledgerRef.current = null;
+      setLedger(null);
+      window.location.hash = "#/";
+    });
+    const stopSaving = saveSnapshotWhenHidden(device.client);
+    // A new day generates what became due (docs/sync.md §9.5)
+    let today = toPlainDate(new Date());
+    const interval = window.setInterval(() => {
+      const now = toPlainDate(new Date());
+      if (now === today) return;
+      today = now;
+      ledgerRef.current?.setToday(now);
+      void device.client.generate();
+    }, 60_000);
+    return () => {
+      device.sync.stop();
+      stopWatching();
+      stopSaving();
+      clearInterval(interval);
+    };
+  }, [device]);
+
+  if (problem)
+    return (
+      <div className="mx-auto flex max-w-lg flex-col items-start gap-4 p-12">
+        <p className="text-sm">{problem}</p>
+        <Button variant="primary" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </div>
+    );
+  if (!device) return <Loading text={loading ?? "Loading…"} />;
 
   return (
-    <LedgerContext.Provider
-      value={{
-        ledger,
-        saveLedger,
-        openLedger: async (fh?: FileSystemFileHandle) => {
-          let fileHandleToOpen: FileSystemFileHandle;
-
-          if (fh) {
-            await verifyPermission(fh, true);
-            fileHandleToOpen = fh;
-          } else {
-            const result = await (window as any).showOpenFilePicker();
-            [fileHandleToOpen] = result;
-          }
-
-          // Update recent files list
-          const recentFiles: RecentFile[] = (await get(`peanuts:recentFileHandles`)) || [];
-          // Remove duplicate if exists (compare by name)
-          const filtered = recentFiles.filter((f) => f.fileHandle.name !== fileHandleToOpen.name);
-          // Add to front with placeholder name (will be updated after ledger loads)
-          const updated = [{ fileHandle: fileHandleToOpen, ledgerName: "" }, ...filtered].slice(
-            0,
-            10
-          );
-          await set(`peanuts:recentFileHandles`, updated);
-
-          setFileHandle(fileHandleToOpen);
-        },
-        fileHandle,
-      }}
-    >
+    <LedgerContext.Provider value={{ ledger, device, openLedger, busy }}>
       <AppContent />
+      <SyncDialogs />
+      {loading && <Loading text={loading} overlay />}
     </LedgerContext.Provider>
   );
-}
-
-async function verifyPermission(fileHandle: FileSystemFileHandle, readWrite: boolean) {
-  if (!fileHandle) {
-    return false;
-  }
-  const options = { mode: "read" };
-  if (readWrite) {
-    options.mode = "readwrite";
-  }
-  // Check if permission was already granted. If so, return true.
-  if ((await (fileHandle as any).queryPermission(options)) === "granted") {
-    return true;
-  }
-  // Request permission. If the user grants permission, return true.
-  if ((await (fileHandle as any).requestPermission(options)) === "granted") {
-    return true;
-  }
-  // The user didn't grant permission, so return false.
-  return false;
 }

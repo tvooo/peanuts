@@ -6,27 +6,22 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { startOfDay } from "date-fns";
 import { sortBy } from "lodash";
-import { CheckCheck } from "lucide-react";
-import { computed, runInAction } from "mobx";
+import { CheckCheck, FileDown, Plus, Receipt, SearchX } from "lucide-react";
+import { computed } from "mobx";
 import { observer } from "mobx-react-lite";
 import * as React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { type Command, GROUPS, useCommands } from "@/app/commands";
+import { CommandMenuContent } from "@/app/CommandMenu";
+import { type Command, useCommands } from "@/app/commands";
+import { EmptyState } from "@/components/EmptyState";
 import { HeaderCell } from "@/components/Table";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { applyFilters, emptyFilterState, type FilterState } from "@/lib/filters";
-import { keyLabel } from "@/lib/keys";
-import { cn } from "@/lib/utils";
 import type { Account } from "@/models/Account";
 import type { BalanceAssertion } from "@/models/BalanceAssertion";
+import { toPlainDate } from "@/models/fields";
 import type { Ledger } from "@/models/Ledger";
 import type { Payee } from "@/models/Payee";
 import { RecurringTemplate } from "@/models/RecurringTemplate";
@@ -112,11 +107,7 @@ function editingStateFor(entry: Entry, extra: Pick<EditingState, "isNew" | "from
 }
 
 function snapshot(item: Transaction | Transfer): string {
-  return JSON.stringify(
-    item instanceof Transaction
-      ? [item.toJSON(), item.postings.map((p) => p.toJSON())]
-      : item.toJSON()
-  );
+  return JSON.stringify(item.toFields());
 }
 
 function isEdited({ original, draft }: EditingState): boolean {
@@ -129,10 +120,9 @@ function saveDraft(
   original: Transaction | Transfer,
   draft: Transaction | Transfer
 ) {
-  runInAction(() => {
+  ledger.act(() => {
     addNewEntries(ledger, draft);
-    if (original instanceof Transaction && draft instanceof Transaction) original.copyFrom(draft);
-    else if (original instanceof Transfer && draft instanceof Transfer) original.copyFrom(draft);
+    ledger.save(original, draft);
   });
 }
 
@@ -212,13 +202,14 @@ export const TransactionsTable = observer(function TransactionsTable({
   // new row is dropped again and the open row shown.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per requested row
   React.useEffect(() => {
-    const transaction = ledger.transactions.find((t) => t.id === autoEditTransactionId);
-    const transfer = ledger.transfers.find((t) => t.id === autoEditTransferId);
-    const next: EditingState | null = transaction
-      ? { type: "transaction", original: transaction, draft: transaction.clone(), isNew: true }
-      : transfer
-        ? { type: "transfer", original: transfer, draft: transfer.clone(), isNew: true }
-        : null;
+    const transaction = ledger.getEntryByID(autoEditTransactionId);
+    const transfer = ledger.getEntryByID(autoEditTransferId);
+    const next: EditingState | null =
+      transaction instanceof Transaction
+        ? { type: "transaction", original: transaction, draft: transaction.clone(), isNew: true }
+        : transfer instanceof Transfer
+          ? { type: "transfer", original: transfer, draft: transfer.clone(), isNew: true }
+          : null;
     if (!next) return;
     onAutoEditProcessed?.();
     if (!startEditing(next)) {
@@ -370,7 +361,6 @@ export const TransactionsTable = observer(function TransactionsTable({
       if (!editingState) return;
       const { original, draft, isNew } = editingState;
       saveDraft(ledger, original, draft);
-      if (original instanceof Transaction && !convert) ledger.updatePayeeBudget(original);
       setEditingState(null);
       if (convert) {
         const replacement = convert();
@@ -487,13 +477,16 @@ export const TransactionsTable = observer(function TransactionsTable({
     template.budget = txn.postings[0]?.budget ?? null;
     template.amount = txn.postings.reduce((sum, p) => sum + p.amount, 0);
     template.note = txn.postings[0]?.note ?? "";
-    template.startDate = startOfDay(new Date());
-
-    // Monthly rrule using the transaction's day-of-month
-    const day = txn.date?.getDate() ?? 1;
-    template.rruleString = `FREQ=MONTHLY;BYMONTHDAY=${day}`;
-    // lastGeneratedDate stays null; the next occurrence is generated going forward.
-
+    // Monthly on the transaction's day; it becomes the first occurrence
+    template.rule = {
+      every: 1,
+      unit: "month",
+      weekdays: null,
+      day: null,
+      start: toPlainDate(txn.date ?? new Date()),
+      end: null,
+    };
+    template.source = txn;
     setRecurringTemplate(template);
   };
 
@@ -593,9 +586,6 @@ export const TransactionsTable = observer(function TransactionsTable({
     if (entry) setFocusedId(entry.id);
     setMenuTargets(entry && !selectedIds.has(entry.id) ? [entry] : selectedEntries);
   };
-  const menuGroups = GROUPS.map((group) =>
-    commandsFor(menuTargets).filter((c) => c.group === group && !c.hidden)
-  ).filter((group) => group.length > 0);
 
   return (
     <>
@@ -655,6 +645,37 @@ export const TransactionsTable = observer(function TransactionsTable({
                   return renderRow(row);
                 })}
 
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={8}>
+                      {filters.query.trim() || filters.enabledToggles.size > 0 ? (
+                        <EmptyState icon={SearchX} title="Nothing matches">
+                          No transactions match these filters.
+                        </EmptyState>
+                      ) : (
+                        <EmptyState
+                          icon={Receipt}
+                          title="No transactions yet"
+                          actions={
+                            <>
+                              <Button variant="primary" onClick={onNewTransaction}>
+                                <Plus />
+                                New transaction
+                              </Button>
+                              <Button onClick={onImportStatement}>
+                                <FileDown />
+                                Import statement…
+                              </Button>
+                            </>
+                          }
+                        >
+                          Add one by hand, or import a bank statement.
+                        </EmptyState>
+                      )}
+                    </td>
+                  </tr>
+                )}
+
                 {/* Bottom spacer row */}
                 {lastVirtualItem && virtualizer.getTotalSize() - lastVirtualItem.end > 0 && (
                   <tr style={{ height: virtualizer.getTotalSize() - lastVirtualItem.end }}>
@@ -665,30 +686,7 @@ export const TransactionsTable = observer(function TransactionsTable({
             </table>
           </div>
         </ContextMenuTrigger>
-        {menuGroups.length > 0 && (
-          <ContextMenuContent className="min-w-56">
-            {menuGroups.map((group, i) => (
-              <React.Fragment key={group[0]!.id}>
-                {i > 0 && <ContextMenuSeparator />}
-                {group.map((command) => (
-                  <ContextMenuItem
-                    key={command.id}
-                    className={cn(
-                      command.destructive && "text-negative-ink focus:text-negative-ink"
-                    )}
-                    onSelect={command.run}
-                  >
-                    {command.icon && <command.icon />}
-                    <span className="flex-1 pr-6">{command.label}</span>
-                    {command.keys?.[0] && (
-                      <span className="text-ink-muted text-xs">{keyLabel(command.keys[0])}</span>
-                    )}
-                  </ContextMenuItem>
-                ))}
-              </React.Fragment>
-            ))}
-          </ContextMenuContent>
-        )}
+        <CommandMenuContent commands={commandsFor(menuTargets)} />
       </ContextMenu>
       <RecurringTemplateModal template={recurringTemplate} onOpenChange={setRecurringTemplate} />
     </>

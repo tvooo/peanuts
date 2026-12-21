@@ -1,18 +1,65 @@
+import { isId, randomHex } from "@peanuts/sync";
 import { endOfToday, isAfter } from "date-fns";
 import { action, computed, observable } from "mobx";
-import { deserializeDate, serializeDate } from "@/utils/dateSerialize";
 import type { Amount } from "@/utils/types";
 import type { Account } from "./Account";
 import type { Budget } from "./Budget";
+import {
+  dateOf,
+  type Fields,
+  integer,
+  link,
+  oneOf,
+  plainDate,
+  type Read,
+  text,
+  textOrNull,
+  toPlainDate,
+} from "./fields";
 import type { Ledger } from "./Ledger";
 import { Model } from "./Model";
 import type { Payee } from "./Payee";
 
+const STATUSES = ["open", "cleared"] as const;
+
+/** A posting as a transaction's `postings` cell holds it */
+interface PostingFields {
+  envelope: string | null;
+  amount: number;
+  note: string;
+}
+
+function readPostings(v: unknown): PostingFields[] {
+  if (!Array.isArray(v)) return [];
+  const postings: PostingFields[] = [];
+  for (const p of v) {
+    if (typeof p !== "object" || p === null) return [];
+    const { envelope, amount, note } = p as Record<string, unknown>;
+    if (envelope !== null && !isId("b", envelope)) return [];
+    if (!Number.isSafeInteger(amount) || typeof note !== "string") return [];
+    postings.push({ envelope, amount: amount as number, note });
+  }
+  return postings;
+}
+
 export class Transaction extends Model {
+  static readonly defaults: Fields = {
+    account: null,
+    date: null,
+    payee: null,
+    postings: [],
+    status: "open",
+    template: null,
+    occurrence: null,
+    importId: null,
+    importPayee: null,
+  };
+
   @observable
   accessor date: Date | null = null;
 
-  account: Account | null = null;
+  @observable
+  accessor account: Account | null = null;
 
   @observable
   accessor payee: Payee | null = null;
@@ -26,6 +73,10 @@ export class Transaction extends Model {
   @observable
   accessor recurringTemplateId: string | null = null;
 
+  /** The template's date this transaction is for (docs/sync.md §9.5) */
+  @observable
+  accessor occurrence: string | null = null;
+
   /** Stable identifier from a bank statement import, used to detect duplicates */
   @observable
   accessor importId: string | null = null;
@@ -34,33 +85,57 @@ export class Transaction extends Model {
   @observable
   accessor importPayee: string | null = null;
 
-  static fromJSON(json: any, ledger: Ledger) {
-    const transaction = new Transaction({ id: json.id, ledger });
-    transaction.account = ledger.getAccountByIdFast(json.account_id) || null;
-    transaction.payee = ledger.getPayeeByIdFast(json.payee_id) || null;
-    transaction.postings = json.transaction_posting_ids.map(
-      (p_id: string) => ledger.getPostingByIdFast(p_id) || null
-    );
-    transaction.status = json.status;
-    transaction.date = json.date ? deserializeDate(json.date) : null;
-    transaction.recurringTemplateId = json.recurring_template_id || null;
-    transaction.importId = json.import_id || null;
-    transaction.importPayee = json.import_payee || null;
-    return transaction;
+  /** Whether someone wrote any of its cells, rather than only generating it */
+  @observable
+  accessor touched: boolean = true;
+
+  private refs = { account: null as string | null, payee: null as string | null };
+  private postingsRead: unknown;
+
+  get prefix() {
+    return "t";
   }
 
-  toJSON() {
+  get defaults() {
+    return Transaction.defaults;
+  }
+
+  toFields(): Fields {
     return {
-      id: this.id,
-      account_id: this.account?.id,
-      payee_id: this.payee?.id,
-      transaction_posting_ids: this.postings.map((p) => p.id),
+      account: this.account?.id ?? null,
+      date: this.date ? toPlainDate(this.date) : null,
+      payee: this.payee?.id ?? null,
+      postings: this.postings.map((p) => p.toFields()),
       status: this.status,
-      date: this.date ? serializeDate(this.date) : null,
-      recurring_template_id: this.recurringTemplateId,
-      import_id: this.importId,
-      import_payee: this.importPayee,
+      template: this.recurringTemplateId,
+      occurrence: this.occurrence,
+      importId: this.importId,
+      importPayee: this.importPayee,
     };
+  }
+
+  load(read: Read) {
+    this.refs = { account: link(read("account"), "a"), payee: link(read("payee"), "p") };
+    const date = plainDate(read("date"));
+    if (date !== (this.date && toPlainDate(this.date))) this.date = date ? dateOf(date) : null;
+    const postings = read("postings");
+    if (postings !== this.postingsRead) {
+      this.postingsRead = postings;
+      this.postings = readPostings(postings).map((p, i) =>
+        TransactionPosting.read(this.ledger, `${this.id}:${i}`, p)
+      );
+    }
+    this.status = oneOf(read("status"), STATUSES, "open");
+    this.recurringTemplateId = link(read("template"), "r");
+    this.occurrence = plainDate(read("occurrence"));
+    this.importId = textOrNull(read("importId"));
+    this.importPayee = textOrNull(read("importPayee"));
+  }
+
+  resolve() {
+    this.account = this.ledger.getAccountByID(this.refs.account);
+    this.payee = this.ledger.getPayeeByID(this.refs.payee);
+    for (const p of this.postings) p.resolve();
   }
 
   addsUp(): boolean {
@@ -69,7 +144,6 @@ export class Transaction extends Model {
 
   @computed
   get amount(): Amount {
-    if (this.postings.length === 0) return 0;
     return this.postings.reduce((sum, posting) => sum + posting.amount, 0);
   }
 
@@ -80,10 +154,7 @@ export class Transaction extends Model {
 
   @computed
   get isValid(): boolean {
-    // At least one posting required
-    if (this.postings.length === 0) return false;
-
-    return true;
+    return this.postings.length > 0;
   }
 
   /** Only budget accounts count categories; in a tracking account they have no effect */
@@ -108,24 +179,17 @@ export class Transaction extends Model {
     return !this.payee || this.hasMissingCategory;
   }
 
-  /** Adds a posting to a draft; `copyFrom` adds it to the ledger when the draft is saved */
+  /** Adds a posting to a draft */
   @action
   addPosting() {
-    const posting = new TransactionPosting({ ledger: this.ledger!, id: null });
-    posting.amount = 0;
+    const posting = new TransactionPosting({ ledger: this.ledger, id: null });
     this.postings.push(posting);
   }
 
   @action
   removePosting(posting: TransactionPosting) {
     const index = this.postings.indexOf(posting);
-    if (index !== -1) {
-      this.postings.splice(index, 1);
-    }
-    const ledgerIndex = this.ledger!.transactionPostings.indexOf(posting);
-    if (ledgerIndex !== -1) {
-      this.ledger!.transactionPostings.splice(ledgerIndex, 1);
-    }
+    if (index !== -1) this.postings.splice(index, 1);
   }
 
   @computed
@@ -134,82 +198,43 @@ export class Transaction extends Model {
     return isAfter(this.date, endOfToday());
   }
 
-  @action
   setStatus(status: "open" | "cleared") {
-    this.status = status;
-    this.notifyChange();
+    this.change((t) => {
+      t.status = status;
+    });
   }
 
-  @action
   toggleStatus() {
-    this.status = this.status === "cleared" ? "open" : "cleared";
-    this.notifyChange();
+    this.setStatus(this.status === "cleared" ? "open" : "cleared");
   }
 
-  /**
-   * Creates a draft copy of this transaction for editing.
-   * The draft is not added to the ledger's collections.
-   */
+  /** A copy to edit; `Ledger.save` writes it back */
   clone(): Transaction {
-    const draft = new Transaction({ id: this.id, ledger: this.ledger! });
-    draft.date = this.date;
-    draft.account = this.account;
-    draft.payee = this.payee;
-    draft.status = this.status;
-    draft.recurringTemplateId = this.recurringTemplateId;
-    draft.importId = this.importId;
-    draft.importPayee = this.importPayee;
-
-    // Clone postings (not added to ledger)
-    draft.postings = this.postings.map((posting) => posting.clone());
-
+    const draft = new Transaction({ id: this.id, ledger: this.ledger });
+    draft.copyFrom(this);
     return draft;
   }
 
-  /**
-   * Copies properties from a draft transaction to this transaction.
-   * Used when saving edits.
-   */
+  /** Takes the values of another copy of this transaction */
   @action
-  copyFrom(draft: Transaction) {
-    this.date = draft.date;
-    this.payee = draft.payee;
-    this.status = draft.status;
-    this.recurringTemplateId = draft.recurringTemplateId;
-    this.importId = draft.importId;
-    this.importPayee = draft.importPayee;
-
-    // Handle postings: remove deleted ones, update existing, add new
-    const draftPostingIds = new Set(draft.postings.map((p) => p.id));
-
-    // Remove postings that are in original but not in draft
-    const postingsToRemove = this.postings.filter((p) => !draftPostingIds.has(p.id));
-    postingsToRemove.forEach((p) => {
-      this.removePosting(p);
-    });
-
-    // Update or add postings from draft
-    draft.postings.forEach((draftPosting) => {
-      const existingPosting = this.postings.find((p) => p.id === draftPosting.id);
-      if (existingPosting) {
-        // Update existing posting
-        existingPosting.copyFrom(draftPosting);
-      } else {
-        // Add new posting (was added during editing)
-        const newPosting = new TransactionPosting({
-          id: draftPosting.id,
-          ledger: this.ledger!,
-        });
-        newPosting.copyFrom(draftPosting);
-        this.ledger!.transactionPostings.push(newPosting);
-        this.postings.push(newPosting);
-      }
-    });
-    this.notifyChange();
+  copyFrom(other: Transaction) {
+    this.date = other.date;
+    this.account = other.account;
+    this.payee = other.payee;
+    this.status = other.status;
+    this.recurringTemplateId = other.recurringTemplateId;
+    this.occurrence = other.occurrence;
+    this.importId = other.importId;
+    this.importPayee = other.importPayee;
+    this.postings = other.postings.map((posting) => posting.clone());
   }
 }
 
-export class TransactionPosting extends Model {
+export class TransactionPosting {
+  readonly id: string;
+
+  ledger: Ledger;
+
   @observable
   accessor budget: Budget | null = null;
 
@@ -219,60 +244,49 @@ export class TransactionPosting extends Model {
   @observable
   accessor note: string = "";
 
-  static fromJSON(json: any, ledger: Ledger) {
-    const posting = new TransactionPosting({ id: json.id, ledger });
-    posting.budget = ledger.getBudgetByIdFast(json.budget_id) || null;
-    posting.amount = json.amount;
-    posting.note = json.note;
+  private envelopeId: string | null = null;
+
+  constructor({ id = null, ledger }: { id?: string | null; ledger: Ledger }) {
+    this.id = id ?? randomHex(8);
+    this.ledger = ledger;
+  }
+
+  static read(ledger: Ledger, id: string, fields: PostingFields) {
+    const posting = new TransactionPosting({ id, ledger });
+    posting.envelopeId = fields.envelope;
+    posting.amount = integer(fields.amount);
+    posting.note = text(fields.note);
     return posting;
   }
 
-  toJSON() {
-    return {
-      id: this.id,
-      budget_id: this.budget?.id,
-      amount: this.amount,
-      note: this.note,
-    };
+  toFields(): PostingFields {
+    return { envelope: this.budget?.id ?? null, amount: this.amount, note: this.note };
+  }
+
+  resolve() {
+    this.budget = this.ledger.getBudgetByID(this.envelopeId);
   }
 
   @action
   setBudget(budget: Budget | null) {
     this.budget = budget;
-    this.notifyChange();
   }
 
   @action
   setAmount(amount: Amount) {
     this.amount = amount;
-    this.notifyChange();
   }
 
   @action
   setNote(note: string) {
     this.note = note;
-    this.notifyChange();
   }
 
-  /**
-   * Creates a draft copy of this posting for editing.
-   */
   clone(): TransactionPosting {
-    const draft = new TransactionPosting({ id: this.id, ledger: this.ledger! });
+    const draft = new TransactionPosting({ id: this.id, ledger: this.ledger });
     draft.budget = this.budget;
     draft.amount = this.amount;
     draft.note = this.note;
     return draft;
-  }
-
-  /**
-   * Copies properties from a draft posting to this posting.
-   */
-  @action
-  copyFrom(draft: TransactionPosting) {
-    this.budget = draft.budget;
-    this.amount = draft.amount;
-    this.note = draft.note;
-    this.notifyChange();
   }
 }

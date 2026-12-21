@@ -1,4 +1,3 @@
-import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { ChoiceGroup, Field } from "@/components/Field";
@@ -42,12 +41,10 @@ export const CreateAccountModal = observer(function CreateAccountModal({
   const create = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ledger || !name.trim()) return;
-    runInAction(() => {
-      const account = new Account({ id: null, ledger });
-      account.name = name.trim();
-      account.type = type;
-      ledger.accounts.push(account);
-    });
+    const account = new Account({ id: null, ledger });
+    account.name = name.trim();
+    account.type = type;
+    ledger.addAccount(account);
     onOpenChange(false);
   };
 

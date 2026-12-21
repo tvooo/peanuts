@@ -1,13 +1,38 @@
 import { endOfToday, isAfter } from "date-fns";
 import { action, computed, observable } from "mobx";
-import { deserializeDate, serializeDate } from "@/utils/dateSerialize";
 import type { Amount } from "@/utils/types";
 import type { Account } from "./Account";
 import type { Budget } from "./Budget";
-import type { Ledger } from "./Ledger";
+import {
+  dateOf,
+  type Fields,
+  integer,
+  link,
+  oneOf,
+  plainDate,
+  type Read,
+  text,
+  textOrNull,
+  toPlainDate,
+} from "./fields";
 import { Model } from "./Model";
 
+const STATUSES = ["open", "cleared"] as const;
+
 export class Transfer extends Model {
+  static readonly defaults: Fields = {
+    date: null,
+    from: null,
+    to: null,
+    amount: 0,
+    note: "",
+    envelope: null,
+    fromStatus: "open",
+    toStatus: "open",
+    fromImportId: null,
+    toImportId: null,
+  };
+
   @observable
   accessor date: Date | null = null;
 
@@ -42,35 +67,55 @@ export class Transfer extends Model {
   @observable
   accessor toImportId: string | null = null;
 
-  static fromJSON(json: any, ledger: Ledger) {
-    const transfer = new Transfer({ id: json.id, ledger });
-    transfer.fromAccount = ledger.getAccountByIdFast(json.from_account_id) || null;
-    transfer.toAccount = ledger.getAccountByIdFast(json.to_account_id) || null;
-    transfer.amount = json.amount;
-    transfer.fromStatus = json.from_status;
-    transfer.toStatus = json.to_status;
-    transfer.date = json.date ? deserializeDate(json.date) : null;
-    transfer.note = json.note;
-    transfer.budget = json.budget_id ? ledger.getBudgetByIdFast(json.budget_id) || null : null;
-    transfer.fromImportId = json.from_import_id ?? null;
-    transfer.toImportId = json.to_import_id ?? null;
-    return transfer;
+  private refs = {
+    from: null as string | null,
+    to: null as string | null,
+    envelope: null as string | null,
+  };
+
+  get prefix() {
+    return "x";
   }
 
-  toJSON() {
+  get defaults() {
+    return Transfer.defaults;
+  }
+
+  toFields(): Fields {
     return {
-      id: this.id,
-      from_account_id: this.fromAccount?.id,
-      to_account_id: this.toAccount?.id,
+      date: this.date ? toPlainDate(this.date) : null,
+      from: this.fromAccount?.id ?? null,
+      to: this.toAccount?.id ?? null,
       amount: this.amount,
-      from_status: this.fromStatus,
-      to_status: this.toStatus,
-      date: this.date ? serializeDate(this.date) : null,
       note: this.note,
-      budget_id: this.budget?.id || null,
-      from_import_id: this.fromImportId,
-      to_import_id: this.toImportId,
+      envelope: this.budget?.id ?? null,
+      fromStatus: this.fromStatus,
+      toStatus: this.toStatus,
+      fromImportId: this.fromImportId,
+      toImportId: this.toImportId,
     };
+  }
+
+  load(read: Read) {
+    this.refs = {
+      from: link(read("from"), "a"),
+      to: link(read("to"), "a"),
+      envelope: link(read("envelope"), "b"),
+    };
+    const date = plainDate(read("date"));
+    if (date !== (this.date && toPlainDate(this.date))) this.date = date ? dateOf(date) : null;
+    this.amount = integer(read("amount"));
+    this.note = text(read("note"));
+    this.fromStatus = oneOf(read("fromStatus"), STATUSES, "open");
+    this.toStatus = oneOf(read("toStatus"), STATUSES, "open");
+    this.fromImportId = textOrNull(read("fromImportId"));
+    this.toImportId = textOrNull(read("toImportId"));
+  }
+
+  resolve() {
+    this.fromAccount = this.ledger.getAccountByID(this.refs.from);
+    this.toAccount = this.ledger.getAccountByID(this.refs.to);
+    this.budget = this.ledger.getBudgetByID(this.refs.envelope);
   }
 
   @computed
@@ -79,16 +124,16 @@ export class Transfer extends Model {
     return isAfter(this.date, endOfToday());
   }
 
-  @action
   toggleFromStatus() {
-    this.fromStatus = this.fromStatus === "cleared" ? "open" : "cleared";
-    this.notifyChange();
+    this.change((t) => {
+      t.fromStatus = t.fromStatus === "cleared" ? "open" : "cleared";
+    });
   }
 
-  @action
   toggleToStatus() {
-    this.toStatus = this.toStatus === "cleared" ? "open" : "cleared";
-    this.notifyChange();
+    this.change((t) => {
+      t.toStatus = t.toStatus === "cleared" ? "open" : "cleared";
+    });
   }
 
   /** Which side of this transfer the given account is on, if any. */
@@ -117,58 +162,42 @@ export class Transfer extends Model {
    * Records that the given account's side of this transfer was seen on an
    * imported statement, which also means the bank has booked it.
    */
-  @action
   markImported(account: Account, importId: string) {
     const side = this.sideFor(account);
-    if (side === "from") {
-      this.fromImportId = importId;
-      this.fromStatus = "cleared";
-    } else if (side === "to") {
-      this.toImportId = importId;
-      this.toStatus = "cleared";
-    }
-    this.notifyChange();
+    this.change((t) => {
+      if (side === "from") {
+        t.fromImportId = importId;
+        t.fromStatus = "cleared";
+      } else if (side === "to") {
+        t.toImportId = importId;
+        t.toStatus = "cleared";
+      }
+    });
   }
 
-  /**
-   * Creates a draft copy of this transfer for editing.
-   */
+  /** A copy to edit; `Ledger.save` writes it back */
   clone(): Transfer {
-    const draft = new Transfer({ id: this.id, ledger: this.ledger! });
-    draft.date = this.date;
-    draft.fromAccount = this.fromAccount;
-    draft.toAccount = this.toAccount;
-    draft.amount = this.amount;
-    draft.note = this.note;
-    draft.fromStatus = this.fromStatus;
-    draft.toStatus = this.toStatus;
-    draft.budget = this.budget;
-    draft.fromImportId = this.fromImportId;
-    draft.toImportId = this.toImportId;
+    const draft = new Transfer({ id: this.id, ledger: this.ledger });
+    draft.copyFrom(this);
     return draft;
   }
 
-  /**
-   * Copies properties from a draft transfer to this transfer.
-   */
+  /** Takes the values of another copy of this transfer */
   @action
-  copyFrom(draft: Transfer) {
-    this.date = draft.date;
-    this.fromAccount = draft.fromAccount;
-    this.toAccount = draft.toAccount;
-    this.amount = draft.amount;
-    this.note = draft.note;
-    this.fromStatus = draft.fromStatus;
-    this.toStatus = draft.toStatus;
-    this.budget = draft.budget;
-    this.fromImportId = draft.fromImportId;
-    this.toImportId = draft.toImportId;
-    this.notifyChange();
+  copyFrom(other: Transfer) {
+    this.date = other.date;
+    this.fromAccount = other.fromAccount;
+    this.toAccount = other.toAccount;
+    this.amount = other.amount;
+    this.note = other.note;
+    this.fromStatus = other.fromStatus;
+    this.toStatus = other.toStatus;
+    this.budget = other.budget;
+    this.fromImportId = other.fromImportId;
+    this.toImportId = other.toImportId;
   }
 
-  /**
-   * Returns true if this is a cross-type transfer (budget ↔ tracking).
-   */
+  /** Whether this is a cross-type transfer (budget ↔ tracking) */
   @computed
   get isCrossType(): boolean {
     if (!this.fromAccount || !this.toAccount) return false;

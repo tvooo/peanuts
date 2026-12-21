@@ -1,0 +1,18 @@
+[Unit]
+Description=Peanuts backup
+
+[Service]
+Type=oneshot
+User=peanuts
+Group=peanuts
+ExecStart=/usr/local/bin/peanuts-backup
+StateDirectory=peanuts
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
