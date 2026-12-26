@@ -17,7 +17,7 @@
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
-    "@fontsource-variable/figtree": "^5.3.0",
+    "@fontsource-variable/figtree": "^6.0.0",
     "@paralleldrive/cuid2": "^3.0.0",
     "@peanuts/sync": "*",
     "@radix-ui/react-checkbox": "^1.1.2",
