@@ -19,7 +19,7 @@
   "devDependencies": {
     "@types/node": "^24.13.3",
     "fake-indexeddb": "^6.2.9",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^4.0.0"
   }
 }
